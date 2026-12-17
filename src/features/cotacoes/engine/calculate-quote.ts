@@ -1,3 +1,4 @@
+// src/features/cotacoes/engine/calculate-quote.ts
 import type {
   BusinessError,
   CommercialData,
@@ -23,7 +24,33 @@ export function roundHalfUp(numerator: number, divisor: number): number {
     throw new Error("roundHalfUp aceita somente inteiros positivos seguros.");
   }
 
-  return Math.floor((2 * numerator + divisor) / (2 * divisor));
+  const n = BigInt(numerator);
+  const d = BigInt(divisor);
+  const rounded = (2n * n + d) / (2n * d);
+  if (rounded > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new Error("O resultado do arredondamento excede o inteiro seguro.");
+  }
+  return Number(rounded);
+}
+
+/** Multiplica inteiros seguros sem perder precisão antes do arredondamento. */
+function multiplyAndRoundHalfUp(left: number, right: number, divisor: number): number {
+  if (![left, right, divisor].every(Number.isSafeInteger) || left < 0 || right < 0 || divisor <= 0) {
+    throw new Error("multiplyAndRoundHalfUp aceita inteiros seguros não negativos e divisor positivo.");
+  }
+  const n = BigInt(left) * BigInt(right);
+  const d = BigInt(divisor);
+  const rounded = (2n * n + d) / (2n * d);
+  if (rounded > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new Error("O resultado monetário excede o inteiro seguro.");
+  }
+  return Number(rounded);
+}
+
+function addSafeIntegers(left: number, right: number): number {
+  const result = BigInt(left) + BigInt(right);
+  if (result > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("A soma monetária excede o inteiro seguro.");
+  return Number(result);
 }
 
 function error(codigo: BusinessError["codigo"], mensagem: string): BusinessError {
@@ -51,7 +78,13 @@ function isValidInput(input: QuoteInput): boolean {
     input.marca.trim().length > 0 &&
     input.modelo.trim().length > 0 &&
     monetaryValues.every((value) => Number.isSafeInteger(value) && value >= 0) &&
-    (input.ano_modelo == null || (Number.isInteger(input.ano_modelo) && input.ano_modelo >= 0)) &&
+    (
+      input.ano_modelo === null ||
+      (
+        Number.isSafeInteger(input.ano_modelo) &&
+        input.ano_modelo >= 0
+      )
+    ) &&
     (input.cupom_pct == null || ALLOWED_COUPONS.has(input.cupom_pct))
   );
 }
@@ -130,10 +163,10 @@ export function calculateQuote(input: QuoteInput, data: CommercialData): QuoteRe
     range.participacao.tipo === "fixa"
       ? { tipo: "fixa" as const, bps: null, valor_centavos: range.participacao.centavos }
       : {
-          tipo: "percentual" as const,
-          bps: range.participacao.bps,
-          valor_centavos: roundHalfUp(input.valor_fipe_centavos * range.participacao.bps, 10_000),
-        };
+        tipo: "percentual" as const,
+        bps: range.participacao.bps,
+        valor_centavos: multiplyAndRoundHalfUp(input.valor_fipe_centavos, range.participacao.bps, 10_000),
+      };
   const originalMembership = range.adesao_centavos ?? table.adesao_padrao_centavos;
 
   const plans: SuccessfulQuote["planos"] = [];
@@ -147,13 +180,14 @@ export function calculateQuote(input: QuoteInput, data: CommercialData): QuoteRe
     }
     const offeredAdditionalById = new Map(composition.adicionais.map((additional) => [additional.adicional, additional]));
     const additionalTotal = selectedAdditionalIds.reduce(
-      (total, id) => total + (offeredAdditionalById.get(id)?.preco_centavos ?? 0),
+      (total, id) => addSafeIntegers(total, offeredAdditionalById.get(id)?.preco_centavos ?? 0),
       0,
     );
     const originalMonthly = range.mensalidades[plan.id];
+    const monthlyWithAdditionals = addSafeIntegers(originalMonthly, additionalTotal);
     const finalMonthly = input.cupom_pct
-      ? roundHalfUp((originalMonthly + additionalTotal) * (100 - input.cupom_pct), 100)
-      : originalMonthly + additionalTotal;
+      ? multiplyAndRoundHalfUp(monthlyWithAdditionals, 100 - input.cupom_pct, 100)
+      : monthlyWithAdditionals;
     const finalMembership = input.adesoes?.[plan.id] ?? originalMembership;
 
     plans.push({
@@ -165,12 +199,12 @@ export function calculateQuote(input: QuoteInput, data: CommercialData): QuoteRe
         nome: data.servicos.find((candidate) => candidate.id === service.servico)?.nome ?? service.servico,
         ...(service.detalhe ? { detalhe: service.detalhe } : {}),
       })),
-      adicionais_disponiveis: composition.adicionais.map((additional) => ({
+      adicionais: composition.adicionais.map((additional) => ({
         id: additional.adicional,
         nome: data.adicionais.find((candidate) => candidate.id === additional.adicional)?.nome ?? additional.adicional,
         preco_centavos: additional.preco_centavos,
+        marcado: selectedAdditionalIds.includes(additional.adicional),
       })),
-      adicionais_marcados: selectedAdditionalIds.sort(),
       mensalidade_original_centavos: originalMonthly,
       adicionais_centavos: additionalTotal,
       mensalidade_final_centavos: finalMonthly,
@@ -187,6 +221,7 @@ export function calculateQuote(input: QuoteInput, data: CommercialData): QuoteRe
     faixa: [range.fipe_de_centavos, range.fipe_ate_centavos],
     participacao: participation,
     cobra_rastreador: range.cobra_rastreador,
+    adesao_original_centavos: originalMembership,
     adesao_final_centavos: plans.find((plan) => plan.selecionado)?.adesao_final_centavos ?? originalMembership,
     planos: plans,
     valida_ate: addDays(input.data, 7),
@@ -229,9 +264,21 @@ function findCategory(
       right.priority - left.priority || right.familyLength - left.familyLength || left.tiebreaker - right.tiebreaker,
   );
   const match = matches[0];
-  if (match.minimumYear !== null && input.ano_modelo != null && input.ano_modelo < match.minimumYear) {
-    return outsideTable("", "", match.category, "ano_nao_coberto", null, match.minimumYear);
+  if (
+    match.minimumYear !== null &&
+    input.ano_modelo !== null &&
+    input.ano_modelo < match.minimumYear
+  ) {
+    return outsideTable(
+      "",
+      "",
+      match.category,
+      "ano_nao_coberto",
+      null,
+      match.minimumYear,
+    );
   }
+
   return { categoria: match.category };
 }
 

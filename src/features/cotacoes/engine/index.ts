@@ -1,2 +1,3 @@
 export { calculateQuote, normalizeCommercialText, roundHalfUp } from "./calculate-quote";
-export type { CommercialData, QuoteInput, QuoteResult } from "./types";
+export { validateCommercialData } from "./validate-commercial-data";
+export type { CommercialData, QuoteInput, QuoteResult, QuoteParticipation, QuoteAdditionalSnapshot } from "./types";

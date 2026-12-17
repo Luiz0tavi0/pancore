@@ -1,0 +1,107 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { Notice } from "@/components/shared/feedback";
+import { PageHeading } from "@/components/shared/page-heading";
+import { QuoteSimulationPanel } from "@/features/cotacoes/quote-simulation-panel";
+import { formatMoneyFromCents } from "@/lib/money";
+import {
+  loadQuoteSimulation,
+  simulateQuoteAction,
+} from "@/server/actions/quote-simulation";
+import {
+  formatCommercialDate,
+  getStageLabel,
+} from "@/server/repositories/operations";
+
+export const metadata: Metadata = {
+  title: "Simular cotação",
+};
+
+interface NegotiationQuotePageProps {
+  params: Promise<{ negotiationId: string }>;
+}
+
+function detail(label: string, value: string | null) {
+  return (
+    <div className="rounded-xl bg-background p-3">
+      <dt className="text-xs font-medium uppercase tracking-wide text-muted">
+        {label}
+      </dt>
+      <dd className="mt-1 break-words text-sm font-semibold">{value ?? "Não informado"}</dd>
+    </div>
+  );
+}
+
+export default async function NegotiationQuotePage({
+  params,
+}: NegotiationQuotePageProps) {
+  const { negotiationId } = await params;
+  if (!negotiationId) notFound();
+
+  const initialState = await loadQuoteSimulation(negotiationId);
+
+  return (
+    <div className="mx-auto w-full max-w-7xl">
+      <PageHeading
+        breadcrumbs={[
+          { label: "Início", href: "/inicio" },
+          { label: "Cotações", href: "/cotacoes" },
+          { label: "Simular" },
+        ]}
+        description="Compare os planos comerciais usando os dados FIPE já registrados na negociação."
+        title="Simular cotação"
+      />
+
+      {initialState.status === "error" ? (
+        <Notice tone="error">{initialState.message}</Notice>
+      ) : (
+        <div className="space-y-6">
+          <section className="rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5">
+            <div className="flex flex-col gap-3 border-b border-border pb-4 md:flex-row md:items-start md:justify-between">
+              <div>
+                <h2 className="text-base font-semibold">
+                  {initialState.context.client.name}
+                </h2>
+                <p className="mt-1 text-sm text-muted">
+                  {initialState.context.vehicle.brand}{" "}
+                  {initialState.context.vehicle.model}
+                  {initialState.context.vehicle.modelYear
+                    ? ` · ${initialState.context.vehicle.modelYear}`
+                    : ""}
+                  {initialState.context.vehicle.plate
+                    ? ` · ${initialState.context.vehicle.plate}`
+                    : ""}
+                </p>
+              </div>
+              <span className="inline-flex w-fit rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-800">
+                {getStageLabel(initialState.context.stage)}
+              </span>
+            </div>
+
+            <dl className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {detail("Celular", initialState.context.client.phone)}
+              {detail("E-mail", initialState.context.client.email)}
+              {detail("Base", initialState.context.baseName)}
+              {detail("UF", initialState.context.uf)}
+              {detail(
+                "FIPE",
+                formatMoneyFromCents(initialState.context.fipe.valueInCents),
+              )}
+              {detail("Código FIPE", initialState.context.fipe.code)}
+              {detail("Referência", initialState.context.fipe.referenceMonth)}
+              {detail(
+                "Criada em",
+                formatCommercialDate(initialState.context.createdAt),
+              )}
+            </dl>
+          </section>
+
+          <QuoteSimulationPanel
+            action={simulateQuoteAction.bind(null, negotiationId)}
+            initialState={initialState}
+          />
+        </div>
+      )}
+    </div>
+  );
+}

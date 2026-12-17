@@ -1,7 +1,7 @@
 //src/app/(dashboard)/negociacoes/page.tsx
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Plus, Search } from "lucide-react";
+import { Calculator, Plus, Search } from "lucide-react";
 import { EmptyState, Notice } from "@/components/shared/feedback";
 import { PageHeading } from "@/components/shared/page-heading";
 import {
@@ -109,6 +109,13 @@ export default async function NegotiationsPage({
                   <p className="mt-2 truncate text-xs text-muted">
                     Responsável: {negotiation.ownerName}
                   </p>
+                  <Link
+                    className="mt-4 inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border px-3 text-sm font-medium transition-colors hover:bg-background"
+                    href={`/cotacoes/negociacao/${negotiation.id}`}
+                  >
+                    <Calculator aria-hidden="true" size={16} />
+                    Cotar
+                  </Link>
                 </article>
               ))}
             </div>
@@ -121,7 +128,8 @@ export default async function NegotiationsPage({
                       <th className="w-[29%] px-5 py-4 font-medium">Veículo</th>
                       <th className="w-[18%] px-5 py-4 font-medium">Etapa</th>
                       <th className="w-[13%] px-5 py-4 font-medium">UF</th>
-                      <th className="w-[16%] px-5 py-4 font-medium">Data</th>
+                      <th className="w-[12%] px-5 py-4 font-medium">Data</th>
+                      <th className="w-[4%] px-5 py-4 font-medium" aria-label="Ações" />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -136,6 +144,15 @@ export default async function NegotiationsPage({
                         </td>
                         <td className="px-5 py-4 text-muted">{negotiation.circulationState}</td>
                         <td className="px-5 py-4 text-muted">{formatCommercialDate(negotiation.createdAt)}</td>
+                        <td className="px-5 py-4 text-right">
+                          <Link
+                            aria-label={`Cotar negociação de ${negotiation.clientName}`}
+                            className="inline-flex size-9 items-center justify-center rounded-xl border border-border transition-colors hover:bg-background"
+                            href={`/cotacoes/negociacao/${negotiation.id}`}
+                          >
+                            <Calculator aria-hidden="true" size={16} />
+                          </Link>
+                        </td>
                       </tr>
                     ))}
                   </tbody>

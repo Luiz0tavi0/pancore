@@ -1,8 +1,8 @@
-
 -- ============================================================
 -- PANCORE — SEED DE DESENVOLVIMENTO
 -- 5 administradores, 10 vendedores, 8 bases e 5 regionais.
--- Credenciais exclusivamente para ambiente de desenvolvimento.
+-- Senha padrão de todas as contas: senhaSegura123
+-- EXCLUSIVAMENTE PARA DESENVOLVIMENTO E TESTES.
 -- ============================================================
 
 begin;
@@ -30,17 +30,14 @@ values
   ('sul', 'PR'),
   ('sul', 'RS'),
   ('sul', 'SC'),
-
   ('sudeste', 'ES'),
   ('sudeste', 'MG'),
   ('sudeste', 'RJ'),
   ('sudeste', 'SP'),
-
   ('centro_oeste', 'DF'),
   ('centro_oeste', 'GO'),
   ('centro_oeste', 'MS'),
   ('centro_oeste', 'MT'),
-
   ('nordeste', 'AL'),
   ('nordeste', 'BA'),
   ('nordeste', 'CE'),
@@ -50,7 +47,6 @@ values
   ('nordeste', 'PI'),
   ('nordeste', 'RN'),
   ('nordeste', 'SE'),
-
   ('norte', 'AC'),
   ('norte', 'AM'),
   ('norte', 'AP'),
@@ -85,9 +81,7 @@ set
 -- ------------------------------------------------------------
 
 insert into public.base_regionais (base_id, regional_id)
-select
-  b.id,
-  r.id
+select b.id, r.id
 from public.bases b
 cross join public.regionais r
 where b.id in (
@@ -110,14 +104,17 @@ create temporary table seed_users (
   id uuid primary key,
   nome text not null,
   email text not null,
-  senha text not null,
+  senha text not null default 'senhaSegura123',
   role text not null,
   whatsapp text,
   base_id text not null
 ) on commit drop;
 
+-- A senha é definida uma única vez no DEFAULT da coluna.
+-- Todos os usuários receberão a mesma senha.
+
 insert into seed_users
-  (id, nome, email, senha, role, whatsapp, base_id)
+  (id, nome, email, role, whatsapp, base_id)
 values
 
 -- ADMINISTRADORES
@@ -126,7 +123,6 @@ values
   '10000000-0000-4000-8000-000000000001',
   'Administrador 01',
   'admin1@pancore.test',
-  'Admin@123456',
   'administrador',
   null,
   'ligados-internos'
@@ -135,7 +131,6 @@ values
   '10000000-0000-4000-8000-000000000004',
   'Administrador 02',
   'admin2@pancore.test',
-  'Admin@123456',
   'administrador',
   null,
   'parceiros-a'
@@ -144,7 +139,6 @@ values
   '10000000-0000-4000-8000-000000000005',
   'Administrador 03',
   'admin3@pancore.test',
-  'Admin@123456',
   'administrador',
   null,
   'parceiros-b'
@@ -153,7 +147,6 @@ values
   '10000000-0000-4000-8000-000000000012',
   'Administrador 04',
   'admin4@pancore.test',
-  'Admin@123456',
   'administrador',
   null,
   'ligados-007'
@@ -162,7 +155,6 @@ values
   '10000000-0000-4000-8000-000000000013',
   'Administrador 05',
   'admin5@pancore.test',
-  'Admin@123456',
   'administrador',
   null,
   'ligados-009'
@@ -174,7 +166,6 @@ values
   '10000000-0000-4000-8000-000000000002',
   'Carlos Silva',
   'vendedor01@pancore.test',
-  'Vendedor@123456',
   'vendedor',
   null,
   'ligados-007'
@@ -183,7 +174,6 @@ values
   '10000000-0000-4000-8000-000000000003',
   'Mariana Santos',
   'vendedor02@pancore.test',
-  'Vendedor@123456',
   'vendedor',
   null,
   'ligados-009'
@@ -192,7 +182,6 @@ values
   '10000000-0000-4000-8000-000000000006',
   'João Oliveira',
   'vendedor03@pancore.test',
-  'Vendedor@123456',
   'vendedor',
   null,
   'ligados-041'
@@ -201,7 +190,6 @@ values
   '10000000-0000-4000-8000-000000000007',
   'Ana Costa',
   'vendedor04@pancore.test',
-  'Vendedor@123456',
   'vendedor',
   null,
   'ligados-071'
@@ -210,7 +198,6 @@ values
   '10000000-0000-4000-8000-000000000008',
   'Pedro Souza',
   'vendedor05@pancore.test',
-  'Vendedor@123456',
   'vendedor',
   null,
   'ligados-externos-geral'
@@ -219,7 +206,6 @@ values
   '10000000-0000-4000-8000-000000000009',
   'Juliana Lima',
   'vendedor06@pancore.test',
-  'Vendedor@123456',
   'vendedor',
   null,
   'ligados-internos'
@@ -228,7 +214,6 @@ values
   '10000000-0000-4000-8000-000000000010',
   'Lucas Ferreira',
   'vendedor07@pancore.test',
-  'Vendedor@123456',
   'vendedor',
   null,
   'parceiros-a'
@@ -237,7 +222,6 @@ values
   '10000000-0000-4000-8000-000000000011',
   'Beatriz Almeida',
   'vendedor08@pancore.test',
-  'Vendedor@123456',
   'vendedor',
   null,
   'parceiros-b'
@@ -246,7 +230,6 @@ values
   '10000000-0000-4000-8000-000000000014',
   'Rafael Martins',
   'vendedor09@pancore.test',
-  'Vendedor@123456',
   'vendedor',
   null,
   'ligados-007'
@@ -255,7 +238,6 @@ values
   '10000000-0000-4000-8000-000000000015',
   'Camila Rodrigues',
   'vendedor10@pancore.test',
-  'Vendedor@123456',
   'vendedor',
   null,
   'ligados-009'
@@ -263,7 +245,8 @@ values
 
 -- ------------------------------------------------------------
 -- 6. AUTH.USERS
--- Cria usuários autenticáveis pelo Supabase Auth.
+-- Cria ou atualiza usuários autenticáveis pelo Supabase Auth.
+-- O hash bcrypt é regenerado em cada execução.
 -- ------------------------------------------------------------
 
 insert into auth.users (
@@ -346,26 +329,25 @@ set
 
 -- ------------------------------------------------------------
 -- 8. PROFILES
--- O ID do profile é o mesmo ID de auth.users.
--- Se existir trigger de criação automática de perfil,
--- este UPSERT atualiza o registro já criado.
 -- ------------------------------------------------------------
-INSERT INTO public.profiles (
+
+insert into public.profiles (
   id, nome, role, whatsapp, base_id
 )
-SELECT
+select
   u.id,
   u.nome,
   u.role::public.profile_role,
   u.whatsapp,
   u.base_id
-FROM seed_users u
-ON CONFLICT (id) DO UPDATE
-SET
-  nome = EXCLUDED.nome,
-  role = EXCLUDED.role,
-  whatsapp = EXCLUDED.whatsapp,
-  base_id = EXCLUDED.base_id;
+from seed_users u
+on conflict (id) do update
+set
+  nome = excluded.nome,
+  role = excluded.role,
+  whatsapp = excluded.whatsapp,
+  base_id = excluded.base_id;
+
 -- ------------------------------------------------------------
 -- 9. CONFERÊNCIA
 -- ------------------------------------------------------------
@@ -376,6 +358,7 @@ declare
   total_vendedores integer;
   total_bases integer;
   total_profiles integer;
+  total_auth_users integer;
 begin
   select count(*) into total_admins
   from public.profiles
@@ -392,17 +375,33 @@ begin
   from public.profiles
   where base_id is not null;
 
+  select count(*) into total_auth_users
+  from auth.users
+  where id in (select id from seed_users);
+
   raise notice 'Administradores: %', total_admins;
   raise notice 'Vendedores: %', total_vendedores;
   raise notice 'Bases cadastradas: %', total_bases;
   raise notice 'Perfis associados a bases: %', total_profiles;
+  raise notice 'Usuários Auth do seed: %', total_auth_users;
 
-  if (
-    select count(*) from seed_users
-  ) <> 15 then
+  if (select count(*) from seed_users) <> 15 then
     raise exception 'Quantidade inesperada de usuários na seed.';
+  end if;
+
+  if total_auth_users <> 15 then
+    raise exception 'Nem todos os usuários foram criados no Auth.';
   end if;
 end;
 $$;
+
+-- Corrige campos textuais nulos dos usuários de teste
+UPDATE auth.users
+SET
+  confirmation_token = COALESCE(confirmation_token, ''),
+  email_change = COALESCE(email_change, ''),
+  email_change_token_new = COALESCE(email_change_token_new, ''),
+  recovery_token = COALESCE(recovery_token, '')
+WHERE email LIKE '%@pancore.test';
 
 commit;

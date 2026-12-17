@@ -11,7 +11,9 @@
     "import:commercial-data": "node --experimental-strip-types --env-file=.env.local scripts/import-commercial-data.ts"
   },
   "dependencies": {
+    "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.1",
+    "lucide-react": "^1.93.0",
     "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",

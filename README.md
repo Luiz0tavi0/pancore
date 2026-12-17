@@ -22,7 +22,7 @@ pnpm build
 ## Configuração do Supabase
 
 1. Crie um projeto no painel Supabase. O projeto precisa ter PostgreSQL e Supabase Auth habilitados; habilite o provedor de e-mail em **Authentication → Providers → Email** para cadastro/login por e-mail. As migrações habilitam RLS e `pgcrypto`/`btree_gist`.
-2. Copie `.env.example` para `.env.local`. Em **Project Settings → API**, obtenha a URL e a chave pública `anon`/publishable para `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Informe a mesma URL em `SUPABASE_URL`.
+2. Copie `.env.example` para `.env.local`. Em **Project Settings → API Keys**, obtenha a URL e a chave pública publishable para `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Informe a mesma URL em `SUPABASE_URL`.
 3. Para importar os dados, obtenha a chave privada `service_role`/secret em **Project Settings → API Keys** e configure `SUPABASE_SERVICE_ROLE_KEY` somente no `.env.local`. Essa chave ignora RLS: não use prefixo `NEXT_PUBLIC_`, não a envie pelo chat e não a versione.
 4. Aplique as migrações:
 

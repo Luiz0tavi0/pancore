@@ -51,8 +51,18 @@ export async function proxy(request: NextRequest) {
     },
   });
 
-  const { data, error } = await supabase.auth.getClaims();
-  const user = error ? null : data?.claims ?? null;
+  // Keep this check aligned with loadCurrentProfile(). getUser() validates the
+  // access token with Supabase, while getClaims() only validates JWT claims.
+  const { data, error } = await supabase.auth.getUser();
+  const user = error ? null : data.user;
+
+  const redirectWithUpdatedCookies = (url: URL): NextResponse => {
+    const redirectResponse = NextResponse.redirect(url);
+    response.cookies.getAll().forEach(({ name, value, ...options }) => {
+      redirectResponse.cookies.set(name, value, options);
+    });
+    return redirectResponse;
+  };
 
   if (!user && isPrivate) {
     const loginUrl = request.nextUrl.clone();
@@ -62,13 +72,13 @@ export async function proxy(request: NextRequest) {
     if (request.cookies.getAll().some(({ name }) => name.includes("auth-token"))) {
       loginUrl.searchParams.set("reason", "session");
     }
-    return NextResponse.redirect(loginUrl);
+    return redirectWithUpdatedCookies(loginUrl);
   }
 
   if (user && pathname === "/login") {
     const destination = request.nextUrl.searchParams.get("next");
     const safeDestination = getSafeInternalPath(destination);
-    return NextResponse.redirect(new URL(safeDestination, request.url));
+    return redirectWithUpdatedCookies(new URL(safeDestination, request.url));
   }
 
   return response;

@@ -12,6 +12,7 @@ import { Notice } from "@/components/shared/feedback";
 import { PageHeading } from "@/components/shared/page-heading";
 import { getDashboardSummary } from "@/server/repositories/operations";
 import { loadCurrentProfile } from "@/server/services/current-user";
+import { connection } from "next/server";
 
 export const metadata: Metadata = {
   title: "Início",
@@ -38,7 +39,7 @@ const shortcutItems = [
 
 export default async function HomePage({ searchParams }: HomePageProps) {
 
-  // await connection();
+  await connection();
   const [summary, currentProfile, query] = await Promise.all([
     getDashboardSummary(),
     loadCurrentProfile(),

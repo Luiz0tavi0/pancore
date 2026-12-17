@@ -37,15 +37,33 @@ export function validateCommercialData(data: CommercialData): CommercialDataIssu
   const planIds = new Set(data.planos.map(x => x.id));
   const listIds = new Set(Object.keys(data.listas_de_veiculos));
 
+  const ufOwners = new Map<string, string>();
+  data.regionais.forEach((regional, i) => regional.ufs.forEach((uf, j) => {
+    const owner = ufOwners.get(uf);
+    if (owner) {
+      issues.push({ path: `regionais[${i}].ufs[${j}]`, message: `UF duplicada em ${owner} e ${regional.id}: ${uf}.` });
+    } else {
+      ufOwners.set(uf, regional.id);
+    }
+  }));
+  data.servicos.forEach((service, i) => {
+    if (!service.nome.trim()) issues.push({ path: `servicos[${i}].nome`, message: "Nome do serviço obrigatório." });
+  });
   data.bases.forEach((base, i) => base.regionais.forEach(id => {
     if (!regionalIds.has(id)) issues.push({ path: `bases[${i}].regionais`, message: `Regional inexistente: ${id}.` });
   }));
   data.adicionais.forEach((item, i) => {
+    if (!item.nome.trim()) issues.push({ path: `adicionais[${i}].nome`, message: "Nome do adicional obrigatório." });
     if (!isMoney(item.preco_centavos)) issues.push({ path: `adicionais[${i}].preco_centavos`, message: "Preço deve ser inteiro seguro não negativo." });
     item.conflita_com.forEach(id => { if (!additionalIds.has(id)) issues.push({ path: `adicionais[${i}].conflita_com`, message: `Adicional inexistente: ${id}.` }); });
   });
   data.planos.forEach((plan, i) => {
     plan.regionais.forEach(id => { if (!regionalIds.has(id)) issues.push({ path: `planos[${i}].regionais`, message: `Regional inexistente: ${id}.` }); });
+    plan.regionais.forEach(id => {
+      if (regionalIds.has(id) && !plan.composicao[id]) {
+        issues.push({ path: `planos[${i}].composicao.${id}`, message: `Composição regional ausente: ${id}.` });
+      }
+    });
     Object.entries(plan.composicao).forEach(([regional, composition]) => {
       if (!regionalIds.has(regional)) issues.push({ path: `planos[${i}].composicao.${regional}`, message: "Regional inexistente." });
       composition.servicos.forEach((entry, j) => { if (!serviceIds.has(entry.servico)) issues.push({ path: `planos[${i}].composicao.${regional}.servicos[${j}]`, message: `Serviço inexistente: ${entry.servico}.` }); });
@@ -75,6 +93,18 @@ export function validateCommercialData(data: CommercialData): CommercialDataIssu
         if (!planIds.has(plan)) issues.push({ path: `${path}.mensalidades.${plan}`, message: "Plano inexistente." });
         if (!isMoney(value)) issues.push({ path: `${path}.mensalidades.${plan}`, message: "Mensalidade inválida." });
       });
+    });
+    const rangedCategories = new Set(table.faixas.map((range) => range.categoria));
+    rangedCategories.forEach((category) => {
+      if (!Object.hasOwn(table.teto_centavos, category)) {
+        issues.push({ path: `tabelas[${i}].teto_centavos.${category}`, message: "Teto ausente para categoria com faixas." });
+      } else {
+        const categoryRanges = table.faixas.filter((range) => range.categoria === category);
+        const expectedCeiling = Math.max(...categoryRanges.map((range) => range.fipe_ate_centavos));
+        if (table.teto_centavos[category] !== expectedCeiling) {
+          issues.push({ path: `tabelas[${i}].teto_centavos.${category}`, message: "Teto diferente do limite máximo das faixas." });
+        }
+      }
     });
     const grouped = new Map<string, typeof table.faixas>();
     table.faixas.forEach(range => grouped.set(range.categoria, [...(grouped.get(range.categoria) ?? []), range]));

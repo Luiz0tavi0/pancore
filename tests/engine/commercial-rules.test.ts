@@ -8,20 +8,11 @@ import {
 
 import type {
     CommercialData,
-    QuoteInput,
 } from "../../src/features/cotacoes/engine/types";
+import { baseQuoteInput } from "../fixtures/quote-input.fixture";
 
 
-const baseInput: QuoteInput = {
-    data: "2026-12-14",
-    base: "ligados-internos",
-    uf: "SP",
-    tipo: "carro",
-    marca: "Hyundai",
-    modelo: "Creta Attitude 1.6 16V Flex Aut.",
-    ano_modelo: 2018,
-    valor_fipe_centavos: 7_782_900,
-};
+const baseInput = baseQuoteInput;
 
 describe("validação da configuração comercial", () => {
     it("aceita o pacote oficial sem inconsistências estruturais", () => {
@@ -95,20 +86,6 @@ describe("regras comerciais", () => {
         });
     });
 
-    // it("rejeita UF que não pertence à regional atendida pela base", () => {
-    //     const result = calculateQuote(
-    //         {
-    //             ...baseInput,
-    //             uf: "RS",
-    //         },
-    //         data,
-    //     );
-
-    //     expect(result).toMatchObject({
-    //         status: "erro",
-    //         codigo: "regional_fora_da_base",
-    //     });
-    // });
     it("rejeita UF que não pertence à regional atendida pela base", () => {
         const dataWithRestrictedBase: CommercialData = {
             ...data,

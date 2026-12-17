@@ -1,36 +1,33 @@
 import { commercialDataFixture } from "../fixtures/commercial-data.fixture";
 import type { CommercialData } from "../../src/features/cotacoes/engine/types";
 
-/**
- * Cria uma cópia dos dados comerciais com um conflito artificial.
- *
- * R21: dois adicionais conflitantes não podem ser marcados
- * juntos no mesmo plano.
- *
- * Os dados originais permanecem intactos.
- */
+export const syntheticAdditionalIds = {
+  free: "synthetic_free",
+  conflict: "synthetic_conflict",
+  compatible: "synthetic_compatible",
+  notOffered: "synthetic_not_offered",
+} as const;
+
 export function createAdditionalConflictsFixture(): CommercialData {
-    const data = structuredClone(commercialDataFixture);
+  const data = structuredClone(commercialDataFixture);
+  const { free, conflict, compatible, notOffered } = syntheticAdditionalIds;
 
-    const additional15 = data.adicionais.find(
-        (item) => item.id === "carro_reserva_mais_15_dias",
-    );
+  data.adicionais.push(
+    { id: free, nome: "Gratuito", preco_centavos: 0, conflita_com: [conflict] },
+    { id: conflict, nome: "Conflitante", preco_centavos: 1234, conflita_com: [free] },
+    { id: compatible, nome: "Compatível", preco_centavos: 456, conflita_com: [] },
+    { id: notOffered, nome: "Não oferecido", preco_centavos: 999, conflita_com: [free] },
+  );
 
-    const additional30 = data.adicionais.find(
-        (item) => item.id === "carro_reserva_mais_30_dias",
-    );
+  const essential = data.planos.find((plan) => plan.id === "essencial");
+  const principal = data.planos.find((plan) => plan.id === "principal");
+  if (!essential || !principal) throw new Error("Planos necessários para a fixture não encontrados.");
 
-    if (!additional15 || !additional30) {
-        throw new Error("Adicionais necessários para a fixture não encontrados.");
-    }
-
-    additional15.conflita_com = [additional30.id];
-    additional30.conflita_com = [additional15.id];
-
-    return data;
+  essential.composicao.sudeste.adicionais.push(
+    { adicional: free, preco_centavos: 0 },
+    { adicional: conflict, preco_centavos: 1234 },
+    { adicional: compatible, preco_centavos: 456 },
+  );
+  principal.composicao.sudeste.adicionais.push({ adicional: conflict, preco_centavos: 1234 });
+  return data;
 }
-
-export const conflictingAdditionalIds = [
-    "carro_reserva_mais_15_dias",
-    "carro_reserva_mais_30_dias",
-] as const;

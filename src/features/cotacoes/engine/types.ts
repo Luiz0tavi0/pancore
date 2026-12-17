@@ -37,7 +37,7 @@ export interface BusinessError {
   status: "erro";
   codigo: "entrada_invalida" | "base_inexistente" | "uf_sem_regional" | "uf_obrigatoria" |
   "regional_fora_da_base" | "sem_tabela_vigente" | "sem_plano_na_faixa" | "plano_indisponivel" |
-  "adicionais_conflitantes";
+  "adicionais_conflitantes" | "dados_comerciais_invalidos" | "limite_financeiro_excedido";
   mensagem: string;
 }
 
@@ -48,7 +48,7 @@ export interface OutOfTableQuote {
 }
 
 export type QuoteParticipation =
-  | { tipo: "fixa"; valor_centavos: number }
+  | { tipo: "fixa"; bps: null; valor_centavos: number }
   | { tipo: "percentual"; bps: number; valor_centavos: number };
 
 export interface QuoteAdditionalSnapshot {
@@ -59,6 +59,12 @@ export interface SuccessfulQuote {
   status: "ok"; regional: string; tabela: string; categoria: string; faixa: [number, number];
   participacao: QuoteParticipation; cobra_rastreador: boolean;
   adesao_original_centavos: number; adesao_final_centavos: number;
+  contexto: {
+    data: string; base: string; uf: string | null; tipo: VehicleType; marca: string; modelo: string;
+    ano_modelo: number | null; valor_fipe_centavos: number;
+  };
+  cupom_pct: number | null;
+  plano_escolhido: string | null;
   planos: Array<{
     plano: string; nome: string; selecionado: boolean;
     servicos: Array<{ id: string; nome: string; detalhe?: string }>;

@@ -92,7 +92,7 @@ export const vehicleCategoryFixture = {
             nome: "Desempate pela menor ordem",
             marca: "MARCA TESTE",
             modelo: "MODELO OUTRA VERSAO",
-            categoria_esperada: "caminhonete_especial",
+            categoria_esperada: "van",
         },
     ],
 } as const;

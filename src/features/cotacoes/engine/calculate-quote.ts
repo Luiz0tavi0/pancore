@@ -7,15 +7,17 @@ import type {
   QuoteResult,
   SuccessfulQuote,
 } from "./types";
+import { validateCommercialData } from "./validate-commercial-data";
 
 const ALLOWED_COUPONS = new Set([5, 10, 15]);
+const ALLOWED_VEHICLE_TYPES = new Set(["carro", "moto", "caminhao"]);
 
 export function normalizeCommercialText(value: string): string {
   return value
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toUpperCase()
-    .replace(/[^A-Z0-9]/g, "");
+    .replace(/[^\p{L}\p{N}]/gu, "");
 }
 
 /** Rounds a positive rational amount to the nearest cent, with half a cent upwards. */
@@ -27,29 +29,21 @@ export function roundHalfUp(numerator: number, divisor: number): number {
   const n = BigInt(numerator);
   const d = BigInt(divisor);
   const rounded = (2n * n + d) / (2n * d);
-  if (rounded > BigInt(Number.MAX_SAFE_INTEGER)) {
-    throw new Error("O resultado do arredondamento excede o inteiro seguro.");
-  }
   return Number(rounded);
 }
 
 /** Multiplica inteiros seguros sem perder precisão antes do arredondamento. */
-function multiplyAndRoundHalfUp(left: number, right: number, divisor: number): number {
-  if (![left, right, divisor].every(Number.isSafeInteger) || left < 0 || right < 0 || divisor <= 0) {
-    throw new Error("multiplyAndRoundHalfUp aceita inteiros seguros não negativos e divisor positivo.");
-  }
+function multiplyAndRoundHalfUp(left: number, right: number, divisor: number): number | null {
   const n = BigInt(left) * BigInt(right);
   const d = BigInt(divisor);
   const rounded = (2n * n + d) / (2n * d);
-  if (rounded > BigInt(Number.MAX_SAFE_INTEGER)) {
-    throw new Error("O resultado monetário excede o inteiro seguro.");
-  }
+  if (rounded > BigInt(Number.MAX_SAFE_INTEGER)) return null;
   return Number(rounded);
 }
 
-function addSafeIntegers(left: number, right: number): number {
+function addSafeIntegers(left: number, right: number): number | null {
   const result = BigInt(left) + BigInt(right);
-  if (result > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("A soma monetária excede o inteiro seguro.");
+  if (result > BigInt(Number.MAX_SAFE_INTEGER)) return null;
   return Number(result);
 }
 
@@ -57,8 +51,8 @@ function error(codigo: BusinessError["codigo"], mensagem: string): BusinessError
   return { status: "erro", codigo, mensagem };
 }
 
-function isCommercialDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+function isCommercialDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [year, month, day] = value.split("-").map(Number);
   const date = new Date(Date.UTC(year, month - 1, day));
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
@@ -70,28 +64,62 @@ function addDays(date: string, days: number): string {
   return value.toISOString().slice(0, 10);
 }
 
-function isValidInput(input: QuoteInput): boolean {
-  const monetaryValues = [input.valor_fipe_centavos, ...Object.values(input.adesoes ?? {})];
-  return (
-    isCommercialDate(input.data) &&
-    input.base.trim().length > 0 &&
-    input.marca.trim().length > 0 &&
-    input.modelo.trim().length > 0 &&
-    monetaryValues.every((value) => Number.isSafeInteger(value) && value >= 0) &&
-    (
-      input.ano_modelo === null ||
-      (
-        Number.isSafeInteger(input.ano_modelo) &&
-        input.ano_modelo >= 0
-      )
-    ) &&
-    (input.cupom_pct == null || ALLOWED_COUPONS.has(input.cupom_pct))
+function isStringArrayRecord(value: unknown): value is Record<string, string[]> | undefined {
+  if (value === undefined) return true;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  return Object.entries(value).every(
+    ([key, values]) => key.trim().length > 0 && Array.isArray(values) && values.every((item) => typeof item === "string"),
   );
 }
 
-export function calculateQuote(input: QuoteInput, data: CommercialData): QuoteResult {
+function isAdhesionRecord(value: unknown): value is Record<string, number> | undefined {
+  if (value === undefined) return true;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  return Object.entries(value).every(
+    ([key, amount]) => key.trim().length > 0 && Number.isSafeInteger(amount) && Number(amount) >= 0,
+  );
+}
+
+function isValidInput(input: unknown): input is QuoteInput {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return false;
+  const candidate = input as Record<string, unknown>;
+  return (
+    isCommercialDate(candidate.data) &&
+    typeof candidate.base === "string" &&
+    candidate.base.trim().length > 0 &&
+    typeof candidate.tipo === "string" &&
+    ALLOWED_VEHICLE_TYPES.has(candidate.tipo) &&
+    typeof candidate.marca === "string" &&
+    candidate.marca.trim().length > 0 &&
+    typeof candidate.modelo === "string" &&
+    candidate.modelo.trim().length > 0 &&
+    (candidate.uf === undefined || candidate.uf === null || typeof candidate.uf === "string") &&
+    Number.isSafeInteger(candidate.valor_fipe_centavos) &&
+    Number(candidate.valor_fipe_centavos) >= 0 &&
+    (
+      candidate.ano_modelo === null ||
+      (
+        Number.isSafeInteger(candidate.ano_modelo) &&
+        Number(candidate.ano_modelo) >= 0
+      )
+    ) &&
+    (candidate.plano === undefined || candidate.plano === null ||
+      (typeof candidate.plano === "string" && candidate.plano.trim().length > 0)) &&
+    isStringArrayRecord(candidate.adicionais) &&
+    isAdhesionRecord(candidate.adesoes) &&
+    (candidate.cupom_pct === undefined || candidate.cupom_pct === null ||
+      (typeof candidate.cupom_pct === "number" && ALLOWED_COUPONS.has(candidate.cupom_pct)))
+  );
+}
+
+export function calculateQuote(input: unknown, data: CommercialData): QuoteResult {
   if (!isValidInput(input)) {
     return error("entrada_invalida", "Verifique os dados informados para a cotação.");
+  }
+  const dataIssues = validateCommercialData(data);
+  if (dataIssues.length > 0) {
+    const [issue] = dataIssues;
+    return error("dados_comerciais_invalidos", `Configuração inválida em ${issue.path}: ${issue.message}`);
   }
 
   const base = data.bases.find((candidate) => candidate.id === input.base);
@@ -133,7 +161,7 @@ export function calculateQuote(input: QuoteInput, data: CommercialData): QuoteRe
   if (categoryRanges.length === 0) {
     return outsideTable(regional.id, table.id, category, "sem_faixa");
   }
-  const ceiling = table.teto_centavos[category] ?? Math.max(...categoryRanges.map((range) => range.fipe_ate_centavos));
+  const ceiling = table.teto_centavos[category];
   if (input.valor_fipe_centavos > ceiling) {
     return outsideTable(regional.id, table.id, category, "acima_do_teto", ceiling);
   }
@@ -159,34 +187,56 @@ export function calculateQuote(input: QuoteInput, data: CommercialData): QuoteRe
     return error("plano_indisponivel", "O plano escolhido não está disponível.");
   }
 
-  const participation =
-    range.participacao.tipo === "fixa"
-      ? { tipo: "fixa" as const, bps: null, valor_centavos: range.participacao.centavos }
-      : {
-        tipo: "percentual" as const,
-        bps: range.participacao.bps,
-        valor_centavos: multiplyAndRoundHalfUp(input.valor_fipe_centavos, range.participacao.bps, 10_000),
-      };
+  let participation: SuccessfulQuote["participacao"];
+  if (range.participacao.tipo === "fixa") {
+    participation = { tipo: "fixa", bps: null, valor_centavos: range.participacao.centavos };
+  } else {
+    const participationAmount = multiplyAndRoundHalfUp(
+      input.valor_fipe_centavos,
+      range.participacao.bps,
+      10_000,
+    );
+    if (participationAmount === null) {
+      return error("limite_financeiro_excedido", "O resultado monetário excede o inteiro seguro.");
+    }
+    participation = {
+      tipo: "percentual",
+      bps: range.participacao.bps,
+      valor_centavos: participationAmount,
+    };
+  }
   const originalMembership = range.adesao_centavos ?? table.adesao_padrao_centavos;
+  const serviceById = new Map(data.servicos.map((service) => [service.id, service]));
+  const additionalById = new Map(data.adicionais.map((additional) => [additional.id, additional]));
 
   const plans: SuccessfulQuote["planos"] = [];
   for (const plan of availablePlans) {
     const composition = plan.composicao[regional.id];
-    const selectedAdditionalIds = [...new Set(input.adicionais?.[plan.id] ?? [])].filter((id) =>
-      composition.adicionais.some((additional) => additional.adicional === id),
+    const requestedAdditionalIds = new Set(input.adicionais?.[plan.id] ?? []);
+    const selectedAdditionals = composition.adicionais.filter((additional) =>
+      requestedAdditionalIds.has(additional.adicional),
     );
+    const selectedAdditionalIds = selectedAdditionals.map((additional) => additional.adicional);
     if (hasAdditionalConflict(selectedAdditionalIds, data)) {
       return error("adicionais_conflitantes", "Há adicionais conflitantes no mesmo plano.");
     }
-    const offeredAdditionalById = new Map(composition.adicionais.map((additional) => [additional.adicional, additional]));
-    const additionalTotal = selectedAdditionalIds.reduce(
-      (total, id) => addSafeIntegers(total, offeredAdditionalById.get(id)?.preco_centavos ?? 0),
-      0,
-    );
+    let additionalTotal = 0;
+    for (const additional of selectedAdditionals) {
+      const total = addSafeIntegers(additionalTotal, additional.preco_centavos);
+      if (total === null) {
+        return error("limite_financeiro_excedido", "A soma monetária excede o inteiro seguro.");
+      }
+      additionalTotal = total;
+    }
     const originalMonthly = range.mensalidades[plan.id];
     const monthlyWithAdditionals = addSafeIntegers(originalMonthly, additionalTotal);
+    if (monthlyWithAdditionals === null) {
+      return error("limite_financeiro_excedido", "A soma monetária excede o inteiro seguro.");
+    }
     const finalMonthly = input.cupom_pct
-      ? multiplyAndRoundHalfUp(monthlyWithAdditionals, 100 - input.cupom_pct, 100)
+      ? Number(
+        (2n * BigInt(monthlyWithAdditionals) * BigInt(100 - input.cupom_pct) + 100n) / 200n,
+      )
       : monthlyWithAdditionals;
     const finalMembership = input.adesoes?.[plan.id] ?? originalMembership;
 
@@ -196,12 +246,12 @@ export function calculateQuote(input: QuoteInput, data: CommercialData): QuoteRe
       selecionado: input.plano === plan.id,
       servicos: composition.servicos.map((service) => ({
         id: service.servico,
-        nome: data.servicos.find((candidate) => candidate.id === service.servico)?.nome ?? service.servico,
+        nome: serviceById.get(service.servico)!.nome,
         ...(service.detalhe ? { detalhe: service.detalhe } : {}),
       })),
       adicionais: composition.adicionais.map((additional) => ({
         id: additional.adicional,
-        nome: data.adicionais.find((candidate) => candidate.id === additional.adicional)?.nome ?? additional.adicional,
+        nome: additionalById.get(additional.adicional)!.nome,
         preco_centavos: additional.preco_centavos,
         marcado: selectedAdditionalIds.includes(additional.adicional),
       })),
@@ -223,6 +273,18 @@ export function calculateQuote(input: QuoteInput, data: CommercialData): QuoteRe
     cobra_rastreador: range.cobra_rastreador,
     adesao_original_centavos: originalMembership,
     adesao_final_centavos: plans.find((plan) => plan.selecionado)?.adesao_final_centavos ?? originalMembership,
+    contexto: {
+      data: input.data,
+      base: input.base,
+      uf: input.uf ?? null,
+      tipo: input.tipo,
+      marca: input.marca,
+      modelo: input.modelo,
+      ano_modelo: input.ano_modelo,
+      valor_fipe_centavos: input.valor_fipe_centavos,
+    },
+    cupom_pct: input.cupom_pct ?? null,
+    plano_escolhido: input.plano ?? null,
     planos: plans,
     valida_ate: addDays(input.data, 7),
   };
@@ -235,10 +297,10 @@ function findCategory(
 ): { categoria: string } | Pick<OutOfTableQuote, "status" | "categoria" | "motivo" | "teto_centavos" | "cobre_desde"> {
   const allowedCategories = data.categorias.filter((category) => category.tipo_veiculo === input.tipo);
   if (input.tipo === "caminhao") {
-    const truck = allowedCategories[0];
+    const truck = allowedCategories.find((category) => category.id === "caminhao");
     return truck ? { categoria: truck.id } : outsideTable("", "", null, "nao_coberto");
   }
-  const list = data.listas_de_veiculos[listId] ?? {};
+  const list = data.listas_de_veiculos[listId];
   const brand = normalizeCommercialText(input.marca);
   const model = normalizeCommercialText(input.modelo);
   const matches: Array<{ category: string; tiebreaker: number; priority: number; familyLength: number; minimumYear: number | null }> = [];
@@ -294,10 +356,10 @@ function outsideTable(
 }
 
 function hasAdditionalConflict(ids: string[], data: CommercialData): boolean {
-  return ids.some((id, index) => {
-    const conflicts = data.adicionais.find((additional) => additional.id === id)?.conflita_com ?? [];
-    return ids.slice(index + 1).some((otherId) =>
-      conflicts.includes(otherId) || (data.adicionais.find((additional) => additional.id === otherId)?.conflita_com ?? []).includes(id),
-    );
-  });
+  const selectedIds = new Set(ids);
+  return data.adicionais.some(
+    (additional) =>
+      selectedIds.has(additional.id) &&
+      additional.conflita_com.some((conflictingId) => selectedIds.has(conflictingId)),
+  );
 }

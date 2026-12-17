@@ -50,6 +50,7 @@ begin
     raise exception 'authenticated has table-level UPDATE on profiles';
   end if;
   if has_column_privilege('authenticated', 'public.profiles', 'nome', 'UPDATE') is not true
+    or has_column_privilege('authenticated', 'public.profiles', 'whatsapp', 'UPDATE') is not true
     or has_column_privilege('authenticated', 'public.profiles', 'role', 'UPDATE') then
     raise exception 'profiles column-level UPDATE privileges are incorrect';
   end if;
@@ -161,6 +162,12 @@ begin
   get diagnostics v_rows = row_count;
   if v_rows <> 1 then
     raise exception 'seller could not update own profile name';
+  end if;
+  update public.profiles set whatsapp = '+5511999999999'
+  where id = '11111111-1111-4111-8111-111111111111';
+  get diagnostics v_rows = row_count;
+  if v_rows <> 1 then
+    raise exception 'seller could not update own whatsapp';
   end if;
   update public.profiles set nome = 'Unauthorized name'
   where id = '22222222-2222-4222-8222-222222222222';

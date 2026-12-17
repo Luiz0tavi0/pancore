@@ -223,6 +223,7 @@ create table public.importacoes_comerciais (
 create table public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   nome text not null check (btrim(nome) <> ''),
+  whatsapp text check (whatsapp is null or btrim(whatsapp) <> ''),
   role public.profile_role not null default 'vendedor',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -348,10 +349,14 @@ security definer
 set search_path = ''
 as $$
 begin
-  insert into public.profiles (id, nome)
+  insert into public.profiles (id, nome, whatsapp)
   values (
     new.id,
-    coalesce(nullif(btrim(new.raw_user_meta_data ->> 'name'), ''), nullif(new.email, ''), 'Usuário')
+    coalesce(nullif(btrim(new.raw_user_meta_data ->> 'name'), ''), nullif(new.email, ''), 'Usuário'),
+    coalesce(
+      nullif(btrim(new.raw_user_meta_data ->> 'whatsapp'), ''),
+      nullif(btrim(new.phone), '')
+    )
   )
   on conflict (id) do nothing;
   return new;
@@ -793,7 +798,7 @@ create policy importacoes_comerciais_admin_read
 create policy profiles_read
   on public.profiles for select to authenticated
   using (id = auth.uid() or public.is_administrador());
-create policy profiles_update_own_name
+create policy profiles_update_own_contact
   on public.profiles for update to authenticated
   using (id = auth.uid())
   with check (id = auth.uid());
@@ -833,13 +838,37 @@ create policy negociacoes_insert
   on public.negociacoes for insert to authenticated
   with check (
     (owner_id = auth.uid() or public.is_administrador())
-    and exists (select 1 from public.clientes c where c.id = cliente_id and (c.owner_id = auth.uid() or public.is_administrador()))
-    and exists (select 1 from public.veiculos v where v.id = veiculo_id and (v.owner_id = auth.uid() or public.is_administrador()))
+    and exists (
+      select 1
+      from public.clientes c
+      where c.id = public.negociacoes.cliente_id
+        and c.owner_id = public.negociacoes.owner_id
+    )
+    and exists (
+      select 1
+      from public.veiculos v
+      where v.id = public.negociacoes.veiculo_id
+        and v.owner_id = public.negociacoes.owner_id
+    )
   );
 create policy negociacoes_update
   on public.negociacoes for update to authenticated
   using (owner_id = auth.uid() or public.is_administrador())
-  with check (owner_id = auth.uid() or public.is_administrador());
+  with check (
+    (owner_id = auth.uid() or public.is_administrador())
+    and exists (
+      select 1
+      from public.clientes c
+      where c.id = public.negociacoes.cliente_id
+        and c.owner_id = public.negociacoes.owner_id
+    )
+    and exists (
+      select 1
+      from public.veiculos v
+      where v.id = public.negociacoes.veiculo_id
+        and v.owner_id = public.negociacoes.owner_id
+    )
+  );
 
 create policy cotacoes_read
   on public.cotacoes for select to authenticated
@@ -848,7 +877,13 @@ create policy cotacoes_insert
   on public.cotacoes for insert to authenticated
   with check (
     (owner_id = auth.uid() or public.is_administrador())
-    and exists (select 1 from public.negociacoes n where n.id = negociacao_id and n.owner_id = owner_id)
+    and exists (
+      select 1
+      from public.negociacoes n
+      where n.id = public.cotacoes.negociacao_id
+        and n.owner_id = public.cotacoes.owner_id
+        and (n.owner_id = auth.uid() or public.is_administrador())
+    )
   );
 
 create policy propostas_read
@@ -858,7 +893,15 @@ create policy propostas_insert
   on public.propostas for insert to authenticated
   with check (
     (owner_id = auth.uid() or public.is_administrador())
-    and exists (select 1 from public.cotacoes c where c.id = cotacao_id and c.owner_id = owner_id)
+    and exists (
+      select 1
+      from public.cotacoes c
+      join public.negociacoes n on n.id = c.negociacao_id
+      where c.id = public.propostas.cotacao_id
+        and c.owner_id = n.owner_id
+        and public.propostas.owner_id = c.owner_id
+        and (n.owner_id = auth.uid() or public.is_administrador())
+    )
   );
 
 grant usage on schema public to anon, authenticated, service_role;
@@ -875,9 +918,23 @@ grant select on public.importacoes_comerciais to authenticated;
 grant select on public.profiles, public.clientes, public.veiculos, public.negociacoes, public.cotacoes, public.propostas to authenticated;
 grant insert, update, delete on public.clientes, public.veiculos to authenticated;
 grant insert, update on public.negociacoes to authenticated;
-grant update (nome) on public.profiles to authenticated;
+revoke update on table public.profiles from public, anon, authenticated;
+grant update (nome, whatsapp) on public.profiles to authenticated;
+revoke select on table public.cotacoes, public.propostas from public, anon;
+grant insert on table public.cotacoes, public.propostas to authenticated;
 grant all on all tables in schema public to service_role;
 grant usage, select on all sequences in schema public to service_role;
+
+revoke truncate on all tables in schema public from public, anon, authenticated;
+
+alter default privileges for role postgres
+  revoke truncate on tables from public, anon, authenticated;
+alter default privileges for role postgres in schema public
+  revoke truncate on tables from public, anon, authenticated;
+alter default privileges for role postgres in schema public
+  grant all on tables to service_role;
+alter default privileges for role postgres in schema public
+  grant usage, select on sequences to service_role;
 
 revoke all on schema private from public, anon, authenticated;
 revoke all on function private.import_stats(bigint, bigint, bigint) from public, anon, authenticated;

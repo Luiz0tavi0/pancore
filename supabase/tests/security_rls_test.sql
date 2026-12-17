@@ -3,7 +3,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(6);
+select extensions.plan(7);
 
 create table public.security_default_privileges_probe (
   id bigint generated always as identity primary key
@@ -81,6 +81,9 @@ begin
   if has_table_privilege('authenticated', 'public.profiles', 'UPDATE') then
     raise exception 'authenticated has table-level UPDATE on profiles';
   end if;
+  if has_table_privilege('service_role', 'public.profiles', 'UPDATE') then
+    raise exception 'service_role has table-level UPDATE on profiles';
+  end if;
   for v_column in
     select column_name
     from information_schema.columns
@@ -90,6 +93,28 @@ begin
     if has_column_privilege('authenticated', 'public.profiles', v_column.column_name, 'UPDATE')
       is distinct from (v_column.column_name in ('nome', 'whatsapp')) then
       raise exception 'Unexpected profile UPDATE privilege on column %', v_column.column_name;
+    end if;
+    if has_column_privilege('service_role', 'public.profiles', v_column.column_name, 'UPDATE')
+      is distinct from (v_column.column_name in ('nome', 'whatsapp')) then
+      raise exception 'Unexpected service_role profile UPDATE privilege on column %', v_column.column_name;
+    end if;
+  end loop;
+
+  if has_table_privilege('anon', 'public.negociacoes', 'INSERT')
+    or has_table_privilege('authenticated', 'public.negociacoes', 'INSERT')
+    or has_table_privilege('service_role', 'public.negociacoes', 'INSERT') then
+    raise exception 'Direct INSERT remains available on negociacoes';
+  end if;
+  for v_column in
+    select column_name
+    from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'negociacoes'
+  loop
+    if has_column_privilege('anon', 'public.negociacoes', v_column.column_name, 'INSERT')
+      or has_column_privilege('authenticated', 'public.negociacoes', v_column.column_name, 'INSERT')
+      or has_column_privilege('service_role', 'public.negociacoes', v_column.column_name, 'INSERT') then
+      raise exception 'Unexpected INSERT privilege on negociacoes.%', v_column.column_name;
     end if;
   end loop;
 
@@ -110,7 +135,37 @@ begin
     or not has_function_privilege('authenticated', 'public.open_public_proposal(text)', 'EXECUTE')
     or has_function_privilege('anon', 'public.import_commercial_data(jsonb, text)', 'EXECUTE')
     or has_function_privilege('authenticated', 'public.import_commercial_data(jsonb, text)', 'EXECUTE')
-    or not has_function_privilege('service_role', 'public.import_commercial_data(jsonb, text)', 'EXECUTE') then
+    or not has_function_privilege('service_role', 'public.import_commercial_data(jsonb, text)', 'EXECUTE')
+    or not has_function_privilege(
+      'authenticated',
+      'public.admin_set_profile_base(uuid, text)',
+      'EXECUTE'
+    )
+    or has_function_privilege(
+      'anon',
+      'public.admin_set_profile_base(uuid, text)',
+      'EXECUTE'
+    )
+    or has_function_privilege(
+      'service_role',
+      'public.admin_set_profile_base(uuid, text)',
+      'EXECUTE'
+    )
+    or not has_function_privilege(
+      'authenticated',
+      'public.create_negotiation(uuid, text, text, text, uuid, text, public.vehicle_type, text, text, integer, text)',
+      'EXECUTE'
+    )
+    or has_function_privilege(
+      'anon',
+      'public.create_negotiation(uuid, text, text, text, uuid, text, public.vehicle_type, text, text, integer, text)',
+      'EXECUTE'
+    )
+    or has_function_privilege(
+      'service_role',
+      'public.create_negotiation(uuid, text, text, text, uuid, text, public.vehicle_type, text, text, integer, text)',
+      'EXECUTE'
+    ) then
     raise exception 'Unexpected sensitive function EXECUTE privileges';
   end if;
 
@@ -123,7 +178,9 @@ begin
         'is_administrador',
         'open_public_proposal',
         'import_commercial_data',
-        'create_profile_for_new_auth_user'
+        'create_profile_for_new_auth_user',
+        'admin_set_profile_base',
+        'create_negotiation'
       )
       and (not p.prosecdef or not coalesce(p.proconfig, array[]::text[]) @> array['search_path=""'])
   ) then
@@ -139,18 +196,50 @@ begin
   ) then
     raise exception 'Snapshot trigger function has unexpected security settings';
   end if;
+  if exists (
+    select 1
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname in ('admin_set_profile_base', 'create_negotiation')
+      and pg_get_userbyid(p.proowner) <> 'postgres'
+  ) then
+    raise exception 'A sensitive RPC has an untrusted owner';
+  end if;
+  if exists (
+    select 1
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname = 'prevent_nonadmin_negotiation_base_change'
+      and (
+        p.prosecdef
+        or not coalesce(p.proconfig, array[]::text[]) @> array['search_path=""']
+        or pg_get_userbyid(p.proowner) <> 'postgres'
+      )
+  ) then
+    raise exception 'Negotiation base trigger function has unexpected security settings';
+  end if;
 end;
 $$;
 select extensions.ok(true, 'Effective privileges, defaults, sequences, and function grants');
 
 insert into public.regionais (id, nome)
-values ('security-test-regional', 'Security test regional');
+values
+  ('security-test-regional', 'Security test regional'),
+  ('security-other-regional', 'Security other regional');
 insert into public.regional_ufs (uf, regional_id)
-values ('ZZ', 'security-test-regional');
+values
+  ('ZZ', 'security-test-regional'),
+  ('YY', 'security-other-regional');
 insert into public.bases (id, nome, publico)
 values ('security-test-base', 'Security test base', 'interno');
+insert into public.bases (id, nome, publico)
+values ('security-test-base-b', 'Security test base B', 'interno');
 insert into public.base_regionais (base_id, regional_id)
-values ('security-test-base', 'security-test-regional');
+values
+  ('security-test-base', 'security-test-regional'),
+  ('security-test-base-b', 'security-test-regional');
 
 insert into auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -176,6 +265,18 @@ values
 update public.profiles
 set role = 'administrador'
 where id = '33333333-3333-4333-8333-333333333333';
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '33333333-3333-4333-8333-333333333333', true);
+select public.admin_set_profile_base(
+  '11111111-1111-4111-8111-111111111111',
+  'security-test-base'
+);
+select public.admin_set_profile_base(
+  '33333333-3333-4333-8333-333333333333',
+  'security-test-base'
+);
+reset role;
 
 do $$
 begin
@@ -291,12 +392,37 @@ update public.propostas
 set revoked_at = now()
 where token_hash = extensions.digest(convert_to('rls-revoked-token', 'UTF8'), 'sha256');
 
+create function public.security_test_fail_negotiation_insert()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if pg_catalog.current_setting('app.security_test_fail_negotiation', true) = 'on' then
+    raise exception 'Expected transaction rollback test failure.'
+      using errcode = 'ZX001';
+  end if;
+
+  return new;
+end;
+$$;
+
+revoke all on function public.security_test_fail_negotiation_insert()
+  from public, anon, authenticated, service_role;
+
+create trigger security_test_fail_negotiation_insert
+before insert on public.negociacoes
+for each row
+execute function public.security_test_fail_negotiation_insert();
+
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', true);
 
 do $$
 declare
   v_rows bigint;
+  v_created record;
+  v_reused record;
 begin
   if public.is_administrador() then
     raise exception 'seller was treated as administrator';
@@ -343,6 +469,23 @@ begin
     update public.profiles set updated_at = now()
     where id = '11111111-1111-4111-8111-111111111111';
     raise exception 'seller updated a non-editable profile column';
+  exception when insufficient_privilege then
+    null;
+  end;
+  begin
+    update public.profiles
+    set base_id = 'security-test-base-b'
+    where id = '11111111-1111-4111-8111-111111111111';
+    raise exception 'seller changed own profile base';
+  exception when insufficient_privilege then
+    null;
+  end;
+  begin
+    perform public.admin_set_profile_base(
+      '22222222-2222-4222-8222-222222222222',
+      'security-test-base'
+    );
+    raise exception 'seller executed the administrator base assignment';
   exception when insufficient_privilege then
     null;
   end;
@@ -449,6 +592,216 @@ begin
   exception when insufficient_privilege then
     null;
   end;
+  update public.negociacoes
+  set etapa = 'em_negociacao'
+  where id = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  get diagnostics v_rows = row_count;
+  if v_rows <> 1 then
+    raise exception 'seller could not update own negotiation stage';
+  end if;
+  begin
+    update public.negociacoes
+    set base_id = 'security-test-base-b'
+    where id = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    raise exception 'seller changed negotiation base';
+  exception when insufficient_privilege then
+    null;
+  end;
+
+  begin
+    insert into public.negociacoes (
+      owner_id, cliente_id, veiculo_id, base_id, uf_circulacao, etapa
+    ) values (
+      '11111111-1111-4111-8111-111111111111',
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      'security-test-base', 'ZZ', 'novo_lead'
+    );
+    raise exception 'seller inserted a negotiation directly';
+  exception when insufficient_privilege then
+    null;
+  end;
+
+  select * into v_created
+  from public.create_negotiation(
+    null,
+    'RPC New Client',
+    '333',
+    null,
+    null,
+    'RPC-VEHICLE-A',
+    'carro',
+    'Marca RPC',
+    'Modelo RPC',
+    2020,
+    'zz'
+  );
+  if v_created.negociacao_id is null
+    or v_created.cliente_id is null
+    or v_created.veiculo_id is null
+    or not exists (
+      select 1
+      from public.negociacoes n
+      where n.id = v_created.negociacao_id
+        and n.owner_id = '11111111-1111-4111-8111-111111111111'
+        and n.cliente_id = v_created.cliente_id
+        and n.veiculo_id = v_created.veiculo_id
+        and n.base_id = 'security-test-base'
+        and n.uf_circulacao = 'ZZ'
+        and n.etapa = 'novo_lead'
+    )
+    or not exists (
+      select 1 from public.clientes c
+      where c.id = v_created.cliente_id
+        and c.owner_id = '11111111-1111-4111-8111-111111111111'
+    )
+    or not exists (
+      select 1 from public.veiculos v
+      where v.id = v_created.veiculo_id
+        and v.owner_id = '11111111-1111-4111-8111-111111111111'
+    ) then
+    raise exception 'RPC did not create an owned negotiation using the profile base';
+  end if;
+
+  select * into v_reused
+  from public.create_negotiation(
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    null,
+    null,
+    null,
+    'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+    null,
+    null,
+    null,
+    null,
+    null,
+    'ZZ'
+  );
+  if v_reused.cliente_id <> 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    or v_reused.veiculo_id <> 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' then
+    raise exception 'RPC did not reuse the seller-owned client and vehicle';
+  end if;
+
+  begin
+    perform * from public.create_negotiation(
+      'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      null, null, null,
+      'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      null, null, null, null, null,
+      'ZZ'
+    );
+    raise exception 'RPC reused another seller client';
+  exception when insufficient_privilege then
+    null;
+  end;
+  begin
+    perform * from public.create_negotiation(
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      null, null, null,
+      'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+      null, null, null, null, null,
+      'ZZ'
+    );
+    raise exception 'RPC reused another seller vehicle';
+  exception when insufficient_privilege then
+    null;
+  end;
+  begin
+    perform * from public.create_negotiation(
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'Ambiguous Client', null, null,
+      'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      null, null, null, null, null,
+      'ZZ'
+    );
+    raise exception 'RPC accepted both an existing and a new client';
+  exception when sqlstate '22023' then
+    null;
+  end;
+  begin
+    perform * from public.create_negotiation(
+      null, null, '555', null,
+      'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      null, null, null, null, null,
+      'ZZ'
+    );
+    raise exception 'RPC accepted a client with no required name';
+  exception when sqlstate '22023' then
+    null;
+  end;
+  begin
+    perform * from public.create_negotiation(
+      null, 'Invalid UF Client', '555', null,
+      'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      null, null, null, null, null,
+      'z'
+    );
+    raise exception 'RPC accepted an invalid UF';
+  exception when sqlstate '22023' then
+    null;
+  end;
+  begin
+    perform * from public.create_negotiation(
+      null, 'Unmapped UF Client', '555', null,
+      'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      null, null, null, null, null,
+      'XX'
+    );
+    raise exception 'RPC accepted a UF without regional mapping';
+  exception when sqlstate '22023' then
+    null;
+  end;
+  begin
+    perform * from public.create_negotiation(
+      null, 'Uncovered Regional Client', '555', null,
+      'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      null, null, null, null, null,
+      'YY'
+    );
+    raise exception 'RPC accepted a base that does not cover the regional';
+  exception when check_violation then
+    null;
+  end;
+
+  perform pg_catalog.set_config('app.security_test_fail_negotiation', 'on', true);
+  begin
+    perform * from public.create_negotiation(
+      null,
+      'Rollback Client',
+      '444',
+      null,
+      null,
+      'ROLLBACK-VEHICLE',
+      'carro',
+      'Rollback',
+      'Vehicle',
+      2021,
+      'ZZ'
+    );
+    raise exception 'rollback trigger did not abort negotiation creation';
+  exception when sqlstate 'ZX001' then
+    null;
+  end;
+  perform pg_catalog.set_config('app.security_test_fail_negotiation', 'off', true);
+  if exists (
+    select 1 from public.clientes
+    where owner_id = '11111111-1111-4111-8111-111111111111'
+      and nome = 'Rollback Client'
+  ) or exists (
+    select 1 from public.veiculos
+    where owner_id = '11111111-1111-4111-8111-111111111111'
+      and placa = 'ROLLBACK-VEHICLE'
+  ) or exists (
+    select 1
+    from public.negociacoes n
+    join public.clientes c on c.id = n.cliente_id
+    join public.veiculos v on v.id = n.veiculo_id
+    where n.owner_id = '11111111-1111-4111-8111-111111111111'
+      and c.nome = 'Rollback Client'
+      and v.placa = 'ROLLBACK-VEHICLE'
+  ) then
+    raise exception 'failed RPC left partial client, vehicle, or negotiation rows';
+  end if;
 
   begin
     insert into public.cotacoes (
@@ -527,6 +880,38 @@ begin
   exception when insufficient_privilege then
     null;
   end;
+  begin
+    perform public.admin_set_profile_base(
+      '11111111-1111-4111-8111-111111111111',
+      'security-test-base'
+    );
+    raise exception 'anon executed the profile base RPC';
+  exception when insufficient_privilege then
+    null;
+  end;
+  begin
+    perform * from public.create_negotiation(
+      null, 'Anon Client', '111', null,
+      null, null, 'carro', 'Anon', 'Vehicle', 2020,
+      'ZZ'
+    );
+    raise exception 'anon executed the negotiation RPC';
+  exception when insufficient_privilege then
+    null;
+  end;
+  begin
+    insert into public.negociacoes (
+      owner_id, cliente_id, veiculo_id, base_id, uf_circulacao, etapa
+    ) values (
+      '11111111-1111-4111-8111-111111111111',
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      'security-test-base', 'ZZ', 'novo_lead'
+    );
+    raise exception 'anon inserted a negotiation directly';
+  exception when insufficient_privilege then
+    null;
+  end;
 
   v_proposal := public.open_public_proposal('rls-valid-token-a');
   if v_proposal -> 'snapshot' is distinct from
@@ -561,9 +946,9 @@ begin
   if not public.is_administrador() then
     raise exception 'administrator role was not recognized';
   end if;
-  if (select count(*) from public.clientes) <> 2
-    or (select count(*) from public.veiculos) <> 2
-    or (select count(*) from public.negociacoes) <> 2
+  if (select count(*) from public.clientes) <> 3
+    or (select count(*) from public.veiculos) <> 3
+    or (select count(*) from public.negociacoes) <> 4
     or (select count(*) from public.cotacoes) <> 4
     or (select count(*) from public.propostas) <> 4
     or (select count(*) from public.profiles) <> 3 then
@@ -576,6 +961,70 @@ begin
   if v_rows <> 1 then
     raise exception 'administrator could not update another user client';
   end if;
+
+  if (select base_id from public.profiles
+      where id = '11111111-1111-4111-8111-111111111111')
+      is distinct from 'security-test-base'
+    or (select role from public.profiles
+        where id = '11111111-1111-4111-8111-111111111111')
+        is distinct from 'vendedor'::public.profile_role then
+    raise exception 'administrator base assignment did not preserve the seller role';
+  end if;
+
+  begin
+    update public.profiles
+    set base_id = 'security-test-base-b'
+    where id = '11111111-1111-4111-8111-111111111111';
+    raise exception 'administrator directly updated profile base';
+  exception when insufficient_privilege then
+    null;
+  end;
+  begin
+    perform public.admin_set_profile_base(
+      '99999999-9999-4999-8999-999999999999',
+      'security-test-base'
+    );
+    raise exception 'administrator assigned a base to a missing profile';
+  exception when sqlstate '22023' then
+    null;
+  end;
+  begin
+    perform public.admin_set_profile_base(
+      '11111111-1111-4111-8111-111111111111',
+      'missing-security-base'
+    );
+    raise exception 'administrator assigned a missing base';
+  exception when sqlstate '22023' then
+    null;
+  end;
+
+  perform public.admin_set_profile_base(
+    '22222222-2222-4222-8222-222222222222',
+    'security-test-base-b'
+  );
+  if (select base_id from public.profiles
+      where id = '22222222-2222-4222-8222-222222222222')
+      is distinct from 'security-test-base-b'
+    or (select role from public.profiles
+        where id = '22222222-2222-4222-8222-222222222222')
+        is distinct from 'vendedor'::public.profile_role then
+    raise exception 'administrator assignment changed the role or missed its base';
+  end if;
+  perform public.admin_set_profile_base(
+    '22222222-2222-4222-8222-222222222222',
+    null
+  );
+
+  update public.negociacoes
+  set base_id = 'security-test-base-b'
+  where id = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  get diagnostics v_rows = row_count;
+  if v_rows <> 1 then
+    raise exception 'administrator could not change negotiation base';
+  end if;
+  update public.negociacoes
+  set base_id = 'security-test-base'
+  where id = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 
   begin
     insert into public.cotacoes (
@@ -609,7 +1058,104 @@ $$;
 
 reset role;
 select extensions.ok(true, 'Administrator retains cross-seller read and update access');
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '22222222-2222-4222-8222-222222222222', true);
+
+do $$
+begin
+  if (select base_id from public.profiles
+      where id = '22222222-2222-4222-8222-222222222222') is not null then
+    raise exception 'seller unexpectedly has a base after admin cleared it';
+  end if;
+  begin
+    perform * from public.create_negotiation(
+      null, 'Unassigned Seller Client', '222', null,
+      null, null, 'carro', 'No', 'Base', 2020,
+      'ZZ'
+    );
+    raise exception 'seller without a base created a negotiation';
+  exception when check_violation then
+    null;
+  end;
+  begin
+    update public.profiles
+    set base_id = 'security-test-base'
+    where id = '22222222-2222-4222-8222-222222222222';
+    raise exception 'seller assigned own profile base';
+  exception when insufficient_privilege then
+    null;
+  end;
+end;
+$$;
+
+reset role;
+select extensions.ok(true, 'Seller without an assigned base cannot create a negotiation');
 set local role service_role;
+select set_config('request.jwt.claim.sub', '', true);
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+
+do $$
+declare
+  v_rows bigint;
+begin
+  update public.profiles
+  set nome = 'Service role contact update'
+  where id = '11111111-1111-4111-8111-111111111111';
+  get diagnostics v_rows = row_count;
+  if v_rows <> 1 then
+    raise exception 'service_role lost its intended profile contact update';
+  end if;
+  begin
+    update public.profiles
+    set base_id = 'security-test-base-b'
+    where id = '11111111-1111-4111-8111-111111111111';
+    raise exception 'service_role changed a profile base';
+  exception when insufficient_privilege then
+    null;
+  end;
+  begin
+    insert into public.negociacoes (
+      owner_id, cliente_id, veiculo_id, base_id, uf_circulacao, etapa
+    ) values (
+      '11111111-1111-4111-8111-111111111111',
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      'security-test-base', 'ZZ', 'novo_lead'
+    );
+    raise exception 'service_role inserted a negotiation directly';
+  exception when insufficient_privilege then
+    null;
+  end;
+  begin
+    update public.negociacoes
+    set base_id = 'security-test-base-b'
+    where id = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    raise exception 'service_role changed negotiation base';
+  exception when insufficient_privilege then
+    null;
+  end;
+  begin
+    perform public.admin_set_profile_base(
+      '11111111-1111-4111-8111-111111111111',
+      'security-test-base-b'
+    );
+    raise exception 'service_role executed the administrator RPC';
+  exception when insufficient_privilege then
+    null;
+  end;
+  begin
+    perform * from public.create_negotiation(
+      null, 'Service Client', '333', null,
+      null, null, 'carro', 'Service', 'Vehicle', 2020,
+      'ZZ'
+    );
+    raise exception 'service_role executed the negotiation RPC';
+  exception when insufficient_privilege then
+    null;
+  end;
+end;
+$$;
 
 insert into public.cotacoes (
   id, negociacao_id, owner_id, responsavel_id, data_cotacao,

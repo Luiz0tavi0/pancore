@@ -346,3 +346,74 @@ reset role;
 rollback;
 
 select 'security RLS checks passed; all fixtures rolled back' as result;
+
+
+
+-- =========================================================
+-- SEGURANÇA: impedir INSERT direto de cotações e propostas
+-- =========================================================
+
+-- Remove permissões de INSERT dos usuários da aplicação.
+REVOKE INSERT ON TABLE public.cotacoes
+FROM PUBLIC, anon, authenticated;
+
+REVOKE INSERT ON TABLE public.propostas
+FROM PUBLIC, anon, authenticated;
+
+-- Remove as policies de INSERT anteriores.
+-- service_role continuará operando normalmente por bypassrls.
+DROP POLICY IF EXISTS cotacoes_insert ON public.cotacoes;
+DROP POLICY IF EXISTS propostas_insert ON public.propostas;
+
+-- Garantir que não existam permissões de INSERT por coluna.
+DO $$
+DECLARE
+  v_table text;
+  v_column record;
+BEGIN
+  FOREACH v_table IN ARRAY ARRAY['cotacoes', 'propostas']
+  LOOP
+    FOR v_column IN
+      SELECT column_name
+      FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = v_table
+    LOOP
+      EXECUTE format(
+        'REVOKE INSERT (%I) ON TABLE public.%I FROM PUBLIC, anon, authenticated',
+        v_column.column_name,
+        v_table
+      );
+    END LOOP;
+  END LOOP;
+END;
+$$;
+
+-- Verificação das permissões.
+DO $$
+BEGIN
+  IF has_table_privilege('authenticated', 'public.cotacoes', 'INSERT') THEN
+    RAISE EXCEPTION 'ERRO: authenticated ainda pode inserir cotacoes';
+  END IF;
+
+  IF has_table_privilege('authenticated', 'public.propostas', 'INSERT') THEN
+    RAISE EXCEPTION 'ERRO: authenticated ainda pode inserir propostas';
+  END IF;
+
+  IF has_table_privilege('anon', 'public.cotacoes', 'INSERT') THEN
+    RAISE EXCEPTION 'ERRO: anon ainda pode inserir cotacoes';
+  END IF;
+
+  IF has_table_privilege('anon', 'public.propostas', 'INSERT') THEN
+    RAISE EXCEPTION 'ERRO: anon ainda pode inserir propostas';
+  END IF;
+
+  IF NOT has_table_privilege('service_role', 'public.cotacoes', 'INSERT') THEN
+    RAISE EXCEPTION 'ERRO: service_role perdeu INSERT em cotacoes';
+  END IF;
+
+  IF NOT has_table_privilege('service_role', 'public.propostas', 'INSERT') THEN
+    RAISE EXCEPTION 'ERRO: service_role perdeu INSERT em propostas';
+  END IF;
+END;
+$$;

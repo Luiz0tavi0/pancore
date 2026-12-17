@@ -1,5 +1,7 @@
+//src/app/(dashboard)/inicio/page.tsx
 import type { Metadata } from "next";
 import Link from "next/link";
+
 import {
   ArrowUpRight,
   BarChart3,
@@ -35,6 +37,8 @@ const shortcutItems = [
 ];
 
 export default async function HomePage({ searchParams }: HomePageProps) {
+
+  // await connection();
   const [summary, currentProfile, query] = await Promise.all([
     getDashboardSummary(),
     loadCurrentProfile(),
@@ -77,7 +81,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
               <div>
                 <p className="text-sm font-medium text-muted">Negociações</p>
                 <p className="mt-3 text-3xl font-semibold tracking-tight">{summary.data.negotiations}</p>
-                <p className="mt-1 text-xs text-muted">Registros visíveis conforme suas permissões</p>
+                <p className="mt-1 text-xs text-muted">Oportunidades registradas</p>
               </div>
               <span className="flex size-11 items-center justify-center rounded-xl bg-blue-50 text-institutional">
                 <BarChart3 aria-hidden="true" size={21} />
@@ -89,7 +93,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
               <div>
                 <p className="text-sm font-medium text-muted">Cotações</p>
                 <p className="mt-3 text-3xl font-semibold tracking-tight">{summary.data.quotes}</p>
-                <p className="mt-1 text-xs text-muted">Registros visíveis conforme suas permissões</p>
+                <p className="mt-1 text-xs text-muted">Cotações registradas</p>
               </div>
               <span className="flex size-11 items-center justify-center rounded-xl bg-emerald-50 text-green">
                 <FileClock aria-hidden="true" size={21} />
@@ -133,15 +137,22 @@ export default async function HomePage({ searchParams }: HomePageProps) {
           <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl bg-white text-institutional">
             <Plus aria-hidden="true" size={19} />
           </span>
-          <div>
-            <h2 className="font-semibold">Próxima etapa: novas negociações</h2>
+          <div className="min-w-0">
+            <h2 className="font-semibold">Nova oportunidade comercial</h2>
             <p className="mt-1 max-w-3xl text-sm leading-6 text-muted">
-              O cadastro de cliente e veículo, a consulta FIPE e a criação de negociações ainda não estão disponíveis nesta etapa. Nenhum dado de demonstração é exibido.
+              Registre os dados do cliente e do veículo para acompanhar uma nova negociação.
             </p>
-            <Link className="mt-3 inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-institutional hover:underline" href="/negociacoes">
-              Ver negociações
-              <ArrowUpRight aria-hidden="true" size={15} />
-            </Link>
+            {currentProfile.status === "ready" &&
+            currentProfile.profile.base_id ? (
+              <Link className="mt-3 inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-institutional hover:underline" href="/negociacoes/nova">
+                Registrar negociação
+                <ArrowUpRight aria-hidden="true" size={15} />
+              </Link>
+            ) : (
+              <p className="mt-3 text-sm font-medium text-amber-900">
+                Solicite ao administrador a associação de uma base antes de iniciar.
+              </p>
+            )}
           </div>
         </div>
       </section>

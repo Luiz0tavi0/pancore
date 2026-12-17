@@ -1,7 +1,7 @@
+//src/app/(dashboard)/configuracoes/page.tsx
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Settings2 } from "lucide-react";
-import { Notice } from "@/components/shared/feedback";
 import { PageHeading } from "@/components/shared/page-heading";
 import { loadCurrentProfile } from "@/server/services/current-user";
 
@@ -23,22 +23,17 @@ export default async function SettingsPage() {
           { label: "Início", href: "/inicio" },
           { label: "Configurações" },
         ]}
-        description="Área administrativa protegida para as configurações comerciais do Pancore."
+        description="Gerencie as configurações comerciais da operação."
         title="Configurações"
       />
       <section className="rounded-2xl border border-border bg-surface p-5 shadow-sm sm:p-7">
         <span className="flex size-12 items-center justify-center rounded-xl bg-blue-50 text-institutional">
           <Settings2 aria-hidden="true" size={23} />
         </span>
-        <h2 className="mt-5 text-lg font-semibold">Acesso administrativo confirmado</h2>
+        <h2 className="mt-5 text-lg font-semibold">Gestão comercial</h2>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">
-          As telas de manutenção de regionais, bases, serviços, planos e tabelas comerciais ainda não fazem parte desta etapa. Nenhum cadastro foi simulado.
+          As opções de configuração comercial estarão disponíveis aqui em breve.
         </p>
-        <div className="mt-5 max-w-2xl">
-          <Notice tone="info">
-            A autorização é verificada no servidor usando o campo <code className="rounded bg-white/70 px-1 py-0.5">profiles.role</code>; ocultar este item na navegação não é a única proteção.
-          </Notice>
-        </div>
       </section>
     </div>
   );

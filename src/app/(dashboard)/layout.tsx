@@ -1,3 +1,4 @@
+//src/app/(dashboard)/layout.tsx
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { AppShell } from "@/components/layout/app-shell";

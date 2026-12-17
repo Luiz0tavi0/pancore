@@ -1,3 +1,4 @@
+//src/proxy.ts
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getPublicSupabaseConfig } from "@/lib/supabase/env";
@@ -50,8 +51,8 @@ export async function proxy(request: NextRequest) {
     },
   });
 
-  const { data, error } = await supabase.auth.getUser();
-  const user = error ? null : data.user;
+  const { data, error } = await supabase.auth.getClaims();
+  const user = error ? null : data?.claims ?? null;
 
   if (!user && isPrivate) {
     const loginUrl = request.nextUrl.clone();

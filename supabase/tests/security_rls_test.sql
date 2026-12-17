@@ -520,35 +520,55 @@ begin
   if v_rows <> 0 then
     raise exception 'seller updated another user negotiation';
   end if;
-  delete from public.negociacoes where id = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
-  get diagnostics v_rows = row_count;
-  if v_rows <> 0 then
-    raise exception 'seller deleted another user negotiation';
-  end if;
-  update public.cotacoes set snapshot = '{"status":"unauthorized"}'
-  where id = '99999999-9999-4999-8999-999999999998';
-  get diagnostics v_rows = row_count;
-  if v_rows <> 0 then
-    raise exception 'seller updated another user quote';
-  end if;
-  delete from public.cotacoes
-  where id = '99999999-9999-4999-8999-999999999998';
-  get diagnostics v_rows = row_count;
-  if v_rows <> 0 then
-    raise exception 'seller deleted another user quote';
-  end if;
-  update public.propostas set public_snapshot = '{"unauthorized":true}'
-  where cotacao_id = '99999999-9999-4999-8999-999999999998';
-  get diagnostics v_rows = row_count;
-  if v_rows <> 0 then
-    raise exception 'seller updated another user proposal';
-  end if;
-  delete from public.propostas
-  where cotacao_id = '99999999-9999-4999-8999-999999999998';
-  get diagnostics v_rows = row_count;
-  if v_rows <> 0 then
-    raise exception 'seller deleted another user proposal';
-  end if;
+  begin
+    delete from public.negociacoes where id = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+    get diagnostics v_rows = row_count;
+    if v_rows <> 0 then
+      raise exception 'seller deleted another user negotiation';
+    end if;
+  exception when insufficient_privilege then
+    null;
+  end;
+  begin
+    update public.cotacoes set snapshot = '{"status":"unauthorized"}'
+    where id = '99999999-9999-4999-8999-999999999998';
+    get diagnostics v_rows = row_count;
+    if v_rows <> 0 then
+      raise exception 'seller updated another user quote';
+    end if;
+  exception when insufficient_privilege then
+    null;
+  end;
+  begin
+    delete from public.cotacoes
+    where id = '99999999-9999-4999-8999-999999999998';
+    get diagnostics v_rows = row_count;
+    if v_rows <> 0 then
+      raise exception 'seller deleted another user quote';
+    end if;
+  exception when insufficient_privilege then
+    null;
+  end;
+  begin
+    update public.propostas set public_snapshot = '{"unauthorized":true}'
+    where cotacao_id = '99999999-9999-4999-8999-999999999998';
+    get diagnostics v_rows = row_count;
+    if v_rows <> 0 then
+      raise exception 'seller updated another user proposal';
+    end if;
+  exception when insufficient_privilege then
+    null;
+  end;
+  begin
+    delete from public.propostas
+    where cotacao_id = '99999999-9999-4999-8999-999999999998';
+    get diagnostics v_rows = row_count;
+    if v_rows <> 0 then
+      raise exception 'seller deleted another user proposal';
+    end if;
+  exception when insufficient_privilege then
+    null;
+  end;
 
   begin
     insert into public.negociacoes (
@@ -946,12 +966,37 @@ begin
   if not public.is_administrador() then
     raise exception 'administrator role was not recognized';
   end if;
-  if (select count(*) from public.clientes) <> 3
-    or (select count(*) from public.veiculos) <> 3
-    or (select count(*) from public.negociacoes) <> 4
-    or (select count(*) from public.cotacoes) <> 4
-    or (select count(*) from public.propostas) <> 4
-    or (select count(*) from public.profiles) <> 3 then
+  if (select count(*) from public.clientes
+      where owner_id in (
+        '11111111-1111-4111-8111-111111111111',
+        '22222222-2222-4222-8222-222222222222'
+      )) <> 3
+    or (select count(*) from public.veiculos
+        where owner_id in (
+          '11111111-1111-4111-8111-111111111111',
+          '22222222-2222-4222-8222-222222222222'
+        )) <> 3
+    or (select count(*) from public.negociacoes
+        where owner_id in (
+          '11111111-1111-4111-8111-111111111111',
+          '22222222-2222-4222-8222-222222222222'
+        )) <> 4
+    or (select count(*) from public.cotacoes
+        where owner_id in (
+          '11111111-1111-4111-8111-111111111111',
+          '22222222-2222-4222-8222-222222222222'
+        )) <> 4
+    or (select count(*) from public.propostas
+        where owner_id in (
+          '11111111-1111-4111-8111-111111111111',
+          '22222222-2222-4222-8222-222222222222'
+        )) <> 4
+    or (select count(*) from public.profiles
+        where id in (
+          '11111111-1111-4111-8111-111111111111',
+          '22222222-2222-4222-8222-222222222222',
+          '33333333-3333-4333-8333-333333333333'
+        )) <> 3 then
     raise exception 'administrator cannot read all operational records';
   end if;
 

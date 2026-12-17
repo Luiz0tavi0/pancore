@@ -9,11 +9,11 @@ import {
 
 async function main(): Promise<void> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseSecretKey = process.env.SUPABASE_SECRET_KEY;
+  const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-  if (!url || !supabaseSecretKey) {
+  if (!url || !supabaseServiceRoleKey) {
     throw new Error(
-      "Defina NEXT_PUBLIC_SUPABASE_URL e SUPABASE_SECRET_KEY em .env.local antes da importação.",
+      "Defina NEXT_PUBLIC_SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY em .env.local antes da importação.",
     );
   }
 
@@ -22,7 +22,7 @@ async function main(): Promise<void> {
   const { payload, counts } = prepareCommercialImport(parsedSource);
   const sourceHash = createHash("sha256").update(source).digest("hex");
 
-  const supabase = createClient(url!, supabaseSecretKey!, {
+  const supabase = createClient(url!, supabaseServiceRoleKey!, {
     auth: { autoRefreshToken: false, persistSession: false },
   }
   );

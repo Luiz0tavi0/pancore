@@ -1,5 +1,7 @@
+//src/app/(dashboard)/negociacoes/page.tsx
 import type { Metadata } from "next";
-import { CarFront, Search } from "lucide-react";
+import Link from "next/link";
+import { Plus, Search } from "lucide-react";
 import { EmptyState, Notice } from "@/components/shared/feedback";
 import { PageHeading } from "@/components/shared/page-heading";
 import {
@@ -7,6 +9,7 @@ import {
   getNegotiationsOverview,
   getStageLabel,
 } from "@/server/repositories/operations";
+import { loadCurrentProfile } from "@/server/services/current-user";
 import type { NegotiationStage } from "@/types/database.types";
 
 export const metadata: Metadata = {
@@ -21,8 +24,20 @@ const stageStyles: Record<NegotiationStage, string> = {
   perdida: "bg-slate-100 text-slate-700",
 };
 
-export default async function NegotiationsPage() {
-  const result = await getNegotiationsOverview();
+interface NegotiationsPageProps {
+  searchParams: Promise<{ criada?: string }>;
+}
+
+export default async function NegotiationsPage({
+  searchParams,
+}: NegotiationsPageProps) {
+  const [result, profileResult, query] = await Promise.all([
+    getNegotiationsOverview(),
+    loadCurrentProfile(),
+    searchParams,
+  ]);
+  const canCreate =
+    profileResult.status === "ready" && profileResult.profile.base_id !== null;
 
   return (
     <div className="mx-auto w-full max-w-7xl">
@@ -35,12 +50,36 @@ export default async function NegotiationsPage() {
         title="Negociações"
       />
 
+      {query.criada === "1" && (
+        <div className="mb-5">
+          <Notice tone="success">Negociação registrada com sucesso.</Notice>
+        </div>
+      )}
+      {profileResult.status === "ready" && !profileResult.profile.base_id && (
+        <div className="mb-5">
+          <Notice tone="warning">
+            Seu perfil ainda não possui uma base associada. Solicite o ajuste ao administrador para iniciar uma negociação.
+          </Notice>
+        </div>
+      )}
+      {canCreate && (
+        <div className="mb-5 flex justify-end">
+          <Link
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-institutional px-4 text-sm font-semibold text-white transition-colors hover:bg-[#1d4a6b]"
+            href="/negociacoes/nova"
+          >
+            <Plus aria-hidden="true" size={18} />
+            Nova negociação
+          </Link>
+        </div>
+      )}
+
       <section aria-label="Lista de negociações">
         {result.status === "error" ? (
           <Notice tone="error">{result.message}</Notice>
         ) : result.data.length === 0 ? (
           <EmptyState
-            description="Quando houver negociações registradas para o seu perfil, elas aparecerão nesta lista. O cadastro de novas negociações será disponibilizado em uma próxima etapa."
+            description="As oportunidades comerciais registradas para o seu perfil aparecerão nesta lista."
             icon={Search}
             title="Nenhuma negociação encontrada"
           />
@@ -75,7 +114,7 @@ export default async function NegotiationsPage() {
             </div>
             <div className="hidden overflow-hidden rounded-2xl border border-border bg-surface shadow-sm md:block">
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[690px] table-fixed text-left text-sm">
+                <table className="w-full min-w-172.5 table-fixed text-left text-sm">
                   <thead className="bg-background text-xs uppercase tracking-wide text-muted">
                     <tr>
                       <th className="w-[24%] px-5 py-4 font-medium">Cliente</th>
@@ -107,12 +146,6 @@ export default async function NegotiationsPage() {
         )}
       </section>
 
-      {result.status === "ok" && result.data.length === 0 && (
-        <div className="mt-5 flex items-center gap-2 text-xs text-muted">
-          <CarFront aria-hidden="true" size={16} />
-          Os registros serão exibidos conforme as permissões aplicadas pelo banco.
-        </div>
-      )}
     </div>
   );
 }

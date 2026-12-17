@@ -1,3 +1,4 @@
+//src/server/repositories/operations.ts
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getPublicSupabaseConfig } from "@/lib/supabase/env";
 import type { NegotiationStage, VehicleType } from "@/types/database.types";
@@ -26,6 +27,8 @@ export interface QuoteOverviewRow {
   clientName: string;
   vehicleDescription: string;
 }
+
+export type AvailableStatesResult = QueryResult<string[]>;
 
 export type QueryResult<T> =
   | { status: "ok"; data: T }
@@ -86,7 +89,7 @@ export async function getDashboardSummary(): Promise<QueryResult<DashboardSummar
   if (!getPublicSupabaseConfig().configured) {
     return {
       status: "error",
-      message: "O acesso aos dados ainda não está configurado neste ambiente.",
+      message: "Não foi possível carregar os indicadores. Tente novamente mais tarde.",
     };
   }
   const supabase = await createSupabaseServerClient();
@@ -103,7 +106,7 @@ export async function getDashboardSummary(): Promise<QueryResult<DashboardSummar
   if (negotiations.count === null || quotes.count === null) {
     return {
       status: "error",
-      message: "O banco não retornou os indicadores esperados.",
+      message: "Não foi possível carregar os indicadores. Atualize a página para tentar novamente.",
     };
   }
 
@@ -119,7 +122,7 @@ export async function getNegotiationsOverview(): Promise<
   if (!getPublicSupabaseConfig().configured) {
     return {
       status: "error",
-      message: "O acesso aos dados ainda não está configurado neste ambiente.",
+      message: "Não foi possível carregar as negociações. Tente novamente mais tarde.",
     };
   }
   const supabase = await createSupabaseServerClient();
@@ -169,7 +172,7 @@ export async function getQuotesOverview(): Promise<QueryResult<QuoteOverviewRow[
   if (!getPublicSupabaseConfig().configured) {
     return {
       status: "error",
-      message: "O acesso aos dados ainda não está configurado neste ambiente.",
+      message: "Não foi possível carregar o histórico de cotações. Tente novamente mais tarde.",
     };
   }
   const supabase = await createSupabaseServerClient();
@@ -232,6 +235,30 @@ export async function getQuotesOverview(): Promise<QueryResult<QuoteOverviewRow[
       };
     }),
   };
+}
+
+export async function getAvailableStates(): Promise<AvailableStatesResult> {
+  if (!getPublicSupabaseConfig().configured) {
+    return {
+      status: "error",
+      message: "Não foi possível carregar as opções de atendimento. Tente novamente.",
+    };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("regional_ufs")
+    .select("uf")
+    .order("uf", { ascending: true });
+
+  if (error || !data) {
+    return {
+      status: "error",
+      message: "Não foi possível carregar as opções de atendimento. Tente novamente.",
+    };
+  }
+
+  return { status: "ok", data: data.map(({ uf }) => uf) };
 }
 
 export function formatCommercialDate(value: string): string {

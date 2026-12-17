@@ -66,6 +66,17 @@ export interface Database {
           updated_at?: string;
         }
       >;
+      regional_ufs: Table<
+        {
+          uf: string;
+          regional_id: string;
+        },
+        {
+          uf: string;
+          regional_id: string;
+        },
+        never
+      >;
       clientes: Table<
         {
           id: string;

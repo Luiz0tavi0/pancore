@@ -33,17 +33,11 @@ export async function loginAction(
     return { error: parsed.error.issues[0]?.message ?? "Verifique os campos informados." };
   }
   if (!getPublicSupabaseConfig().configured) {
-    return { error: "O serviço de autenticação não está configurado neste ambiente." };
+    return { error: "Não foi possível iniciar o acesso agora. Tente novamente mais tarde." };
   }
 
   const supabase = await createSupabaseServerClient({ writeCookies: true });
-  console.log("[AUTH DEBUG]", {
-    email: parsed.data.email,
-    emailLength: parsed.data.email.length,
-    passwordLength: parsed.data.password.length,
-  });
   const { error } = await supabase.auth.signInWithPassword(parsed.data);
-  // if (error) return { error: getFriendlyLoginError(error) };
   if (error) {
     if (process.env.NODE_ENV === "development") {
       console.error("[AUTH LOGIN ERROR]", {

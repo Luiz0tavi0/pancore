@@ -35,7 +35,7 @@ export function LoginForm({
       )}
       {!configured && (
         <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900" role="alert">
-          O Supabase não está configurado neste ambiente. Defina a URL e a chave pública para habilitar o login.
+          Não foi possível iniciar o acesso agora. Tente novamente mais tarde ou fale com o suporte.
         </div>
       )}
       {state.error && (

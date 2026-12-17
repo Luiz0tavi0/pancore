@@ -88,7 +88,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             sessionMessage={sessionMessage}
           />
           <p className="mt-10 text-center text-xs leading-5 text-muted">
-            Acesso protegido por Supabase Auth. Não compartilhe sua senha.
+            Acesso exclusivo à equipe Vértice. Não compartilhe sua senha.
           </p>
         </div>
         <p className="text-center text-xs text-muted lg:text-right">

@@ -1,3 +1,4 @@
+//src/app/(dashboard)/cotacoes/page.tsx
 import type { Metadata } from "next";
 import { FileClock, History } from "lucide-react";
 import { EmptyState, Notice } from "@/components/shared/feedback";
@@ -8,11 +9,13 @@ import {
   getQuotesOverview,
 } from "@/server/repositories/operations";
 
+
 export const metadata: Metadata = {
   title: "Cotações",
 };
 
 export default async function QuotesPage() {
+
   const result = await getQuotesOverview();
 
   return (
@@ -22,7 +25,7 @@ export default async function QuotesPage() {
           { label: "Início", href: "/inicio" },
           { label: "Cotações" },
         ]}
-        description="Histórico de cotações efetivamente registradas, preservadas conforme o snapshot do banco."
+        description="Consulte as cotações emitidas e os valores registrados em cada atendimento."
         title="Cotações"
       />
 
@@ -30,7 +33,7 @@ export default async function QuotesPage() {
         <Notice tone="error">{result.message}</Notice>
       ) : result.data.length === 0 ? (
         <EmptyState
-          description="As cotações registradas para o seu perfil aparecerão aqui. Esta tela não apresenta valores de exemplo nem recalcula registros históricos."
+          description="As cotações realizadas para o seu perfil aparecerão aqui."
           icon={History}
           title="Nenhuma cotação encontrada"
         />
@@ -48,11 +51,10 @@ export default async function QuotesPage() {
                     <p className="mt-1 truncate text-sm text-muted">{quote.clientName}</p>
                     <p className="truncate text-sm text-muted">{quote.vehicleDescription}</p>
                   </div>
-                  <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${
-                    quote.result === "ok"
+                  <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${quote.result === "ok"
                       ? "bg-emerald-50 text-emerald-800"
                       : "bg-amber-50 text-amber-900"
-                  }`}>
+                    }`}>
                     {quote.result === "ok" ? "Calculada" : "Fora da tabela"}
                   </span>
                 </div>
@@ -65,7 +67,7 @@ export default async function QuotesPage() {
           </div>
           <div className="hidden overflow-hidden rounded-2xl border border-border bg-surface shadow-sm md:block">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[680px] table-fixed text-left text-sm">
+              <table className="w-full min-w-170 table-fixed text-left text-sm">
                 <thead className="bg-background text-xs uppercase tracking-wide text-muted">
                   <tr>
                     <th className="w-[16%] px-5 py-4 font-medium">Número</th>
@@ -91,7 +93,7 @@ export default async function QuotesPage() {
           </div>
           <p className="mt-4 flex items-center gap-2 text-xs text-muted">
             <FileClock aria-hidden="true" size={15} />
-            Os valores apresentados vêm dos registros persistidos, sem novo cálculo no carregamento.
+            Os valores refletem as condições registradas no momento da cotação.
           </p>
         </>
       )}

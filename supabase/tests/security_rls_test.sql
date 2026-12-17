@@ -105,6 +105,13 @@ begin
     or has_table_privilege('service_role', 'public.negociacoes', 'INSERT') then
     raise exception 'Direct INSERT remains available on negociacoes';
   end if;
+  if has_column_privilege(
+    'authenticated', 'public.negociacoes', 'valor_fipe_centavos', 'UPDATE'
+  ) or has_column_privilege(
+    'authenticated', 'public.negociacoes', 'fipe_origem', 'UPDATE'
+  ) then
+    raise exception 'Authenticated can alter stored FIPE values outside the transaction RPC';
+  end if;
   for v_column in
     select column_name
     from information_schema.columns
@@ -165,6 +172,21 @@ begin
       'service_role',
       'public.create_negotiation(uuid, text, text, text, uuid, text, public.vehicle_type, text, text, integer, text)',
       'EXECUTE'
+    )
+    or not has_function_privilege(
+      'authenticated',
+      'public.create_negotiation_with_fipe(uuid, text, text, text, uuid, text, public.vehicle_type, text, text, integer, text, bigint, text, text, text, text, text)',
+      'EXECUTE'
+    )
+    or has_function_privilege(
+      'anon',
+      'public.create_negotiation_with_fipe(uuid, text, text, text, uuid, text, public.vehicle_type, text, text, integer, text, bigint, text, text, text, text, text)',
+      'EXECUTE'
+    )
+    or has_function_privilege(
+      'service_role',
+      'public.create_negotiation_with_fipe(uuid, text, text, text, uuid, text, public.vehicle_type, text, text, integer, text, bigint, text, text, text, text, text)',
+      'EXECUTE'
     ) then
     raise exception 'Unexpected sensitive function EXECUTE privileges';
   end if;
@@ -180,7 +202,8 @@ begin
         'import_commercial_data',
         'create_profile_for_new_auth_user',
         'admin_set_profile_base',
-        'create_negotiation'
+        'create_negotiation',
+        'create_negotiation_with_fipe'
       )
       and (not p.prosecdef or not coalesce(p.proconfig, array[]::text[]) @> array['search_path=""'])
   ) then
@@ -201,7 +224,11 @@ begin
     from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public'
-      and p.proname in ('admin_set_profile_base', 'create_negotiation')
+      and p.proname in (
+        'admin_set_profile_base',
+        'create_negotiation',
+        'create_negotiation_with_fipe'
+      )
       and pg_get_userbyid(p.proowner) <> 'postgres'
   ) then
     raise exception 'A sensitive RPC has an untrusted owner';
@@ -621,6 +648,14 @@ begin
   end if;
   begin
     update public.negociacoes
+    set valor_fipe_centavos = 1
+    where id = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    raise exception 'seller changed stored FIPE value outside the transaction RPC';
+  exception when insufficient_privilege then
+    null;
+  end;
+  begin
+    update public.negociacoes
     set base_id = 'security-test-base-b'
     where id = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
     raise exception 'seller changed negotiation base';
@@ -700,6 +735,52 @@ begin
   if v_reused.cliente_id <> 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
     or v_reused.veiculo_id <> 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' then
     raise exception 'RPC did not reuse the seller-owned client and vehicle';
+  end if;
+
+  select * into v_reused
+  from public.create_negotiation_with_fipe(
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    null, null, null,
+    null, 'RPC-NEW-VEHICLE', 'moto', 'Marca Nova', 'Modelo Novo', 2022,
+    'ZZ',
+    7782900, null, null, null, 'manual', 'manual'
+  );
+  if not exists (
+    select 1
+    from public.negociacoes n
+    where n.id = v_reused.negociacao_id
+      and n.cliente_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+      and n.fipe_origem = 'manual'
+      and n.fipe_provedor = 'manual'
+      and n.valor_fipe_centavos = 7782900
+      and n.fipe_codigo is null
+      and n.fipe_referencia_codigo is null
+  ) then
+    raise exception 'RPC did not persist manual FIPE data with an existing client';
+  end if;
+
+  select * into v_reused
+  from public.create_negotiation_with_fipe(
+    null, 'RPC-NEW-CLIENT', '555', null,
+    'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+    null, null, null, null, null,
+    'ZZ',
+    4465600, '060001-6', '340', 'dezembro/2026',
+    'parallelum', 'api'
+  );
+  if not exists (
+    select 1
+    from public.negociacoes n
+    where n.id = v_reused.negociacao_id
+      and n.cliente_id = v_reused.cliente_id
+      and n.veiculo_id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+      and n.fipe_origem = 'api'
+      and n.fipe_provedor = 'parallelum'
+      and n.valor_fipe_centavos = 4465600
+      and n.fipe_codigo = '060001-6'
+      and n.fipe_referencia_codigo = '340'
+  ) then
+    raise exception 'RPC did not persist FIPE data with a new client and existing vehicle';
   end if;
 
   begin
@@ -785,7 +866,7 @@ begin
 
   perform pg_catalog.set_config('app.security_test_fail_negotiation', 'on', true);
   begin
-    perform * from public.create_negotiation(
+    perform * from public.create_negotiation_with_fipe(
       null,
       'Rollback Client',
       '444',
@@ -796,7 +877,13 @@ begin
       'Rollback',
       'Vehicle',
       2021,
-      'ZZ'
+      'ZZ',
+      100000,
+      null,
+      null,
+      null,
+      'manual',
+      'manual'
     );
     raise exception 'rollback trigger did not abort negotiation creation';
   exception when sqlstate 'ZX001' then
@@ -970,17 +1057,17 @@ begin
       where owner_id in (
         '11111111-1111-4111-8111-111111111111',
         '22222222-2222-4222-8222-222222222222'
-      )) <> 3
+      )) <> 4
     or (select count(*) from public.veiculos
         where owner_id in (
           '11111111-1111-4111-8111-111111111111',
           '22222222-2222-4222-8222-222222222222'
-        )) <> 3
+        )) <> 4
     or (select count(*) from public.negociacoes
         where owner_id in (
           '11111111-1111-4111-8111-111111111111',
           '22222222-2222-4222-8222-222222222222'
-        )) <> 4
+        )) <> 6
     or (select count(*) from public.cotacoes
         where owner_id in (
           '11111111-1111-4111-8111-111111111111',

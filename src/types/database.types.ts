@@ -6,6 +6,8 @@ export type NegotiationStage =
   | "em_negociacao"
   | "venda"
   | "perdida";
+export type FipeProvider = "parallelum" | "brasilapi" | "manual";
+export type FipeOrigin = "api" | "manual";
 
 type Table<Row, Insert, Update> = {
   Row: Row;
@@ -144,6 +146,12 @@ export interface Database {
           base_id: string;
           uf_circulacao: string;
           etapa: NegotiationStage;
+          valor_fipe_centavos: number | null;
+          fipe_codigo: string | null;
+          fipe_referencia_codigo: string | null;
+          fipe_referencia_mes: string | null;
+          fipe_provedor: FipeProvider | null;
+          fipe_origem: FipeOrigin | null;
           created_at: string;
           updated_at: string;
         },
@@ -155,6 +163,12 @@ export interface Database {
           base_id: string;
           uf_circulacao: string;
           etapa: NegotiationStage;
+          valor_fipe_centavos?: number | null;
+          fipe_codigo?: string | null;
+          fipe_referencia_codigo?: string | null;
+          fipe_referencia_mes?: string | null;
+          fipe_provedor?: FipeProvider | null;
+          fipe_origem?: FipeOrigin | null;
           created_at?: string;
           updated_at?: string;
         },
@@ -163,6 +177,12 @@ export interface Database {
           veiculo_id?: string;
           uf_circulacao?: string;
           etapa?: NegotiationStage;
+          valor_fipe_centavos?: number | null;
+          fipe_codigo?: string | null;
+          fipe_referencia_codigo?: string | null;
+          fipe_referencia_mes?: string | null;
+          fipe_provedor?: FipeProvider | null;
+          fipe_origem?: FipeOrigin | null;
           updated_at?: string;
         }
       >;
@@ -210,6 +230,32 @@ export interface Database {
           p_veiculo_modelo: string | null;
           p_veiculo_ano_modelo: number | null;
           p_uf_circulacao: string;
+        };
+        Returns: Array<{
+          negociacao_id: string;
+          cliente_id: string;
+          veiculo_id: string;
+        }>;
+      };
+      create_negotiation_with_fipe: {
+        Args: {
+          p_existing_cliente_id: string | null;
+          p_cliente_nome: string | null;
+          p_cliente_celular: string | null;
+          p_cliente_email: string | null;
+          p_existing_veiculo_id: string | null;
+          p_veiculo_placa: string | null;
+          p_veiculo_tipo: VehicleType | null;
+          p_veiculo_marca: string | null;
+          p_veiculo_modelo: string | null;
+          p_veiculo_ano_modelo: number | null;
+          p_uf_circulacao: string;
+          p_fipe_valor_centavos: number;
+          p_fipe_codigo: string | null;
+          p_fipe_referencia_codigo: string | null;
+          p_fipe_referencia_mes: string | null;
+          p_fipe_provedor: FipeProvider;
+          p_fipe_origem: FipeOrigin;
         };
         Returns: Array<{
           negociacao_id: string;

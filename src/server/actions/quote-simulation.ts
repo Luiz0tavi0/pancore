@@ -1,19 +1,29 @@
+
+import { createHash } from "node:crypto";
 import commercialData from "../../../docs/requisitos/dados.json";
 import { calculateQuote } from "@/features/cotacoes/engine";
 import type {
   CommercialData,
   QuoteInput,
   QuoteResult,
+  SuccessfulQuote,
   VehicleType,
 } from "@/features/cotacoes/engine/types";
 import { parseBrazilianMoneyToCents } from "@/lib/money";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { loadCurrentProfile } from "@/server/services/current-user";
-import type { FipeOrigin, FipeProvider, NegotiationStage } from "@/types/database.types";
+import type {
+  FipeOrigin,
+  FipeProvider,
+  Json,
+  NegotiationStage,
+} from "@/types/database.types";
 
 const commercialDataset = commercialData as unknown as CommercialData;
 const allowedCouponValues = new Set(["", "5", "10", "15"]);
 const commercialIdPattern = /^[a-z0-9_-]+$/;
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export interface QuoteNegotiationContext {
   negotiationId: string;
@@ -53,13 +63,25 @@ export interface QuoteSimulationSelection {
 
 export type QuoteSimulationState =
   | {
-      status: "ready";
-      context: QuoteNegotiationContext;
-      baseResult: QuoteResult;
-      result: QuoteResult;
-      selection: QuoteSimulationSelection;
-      formError: string | null;
-    }
+    status: "ready";
+    context: QuoteNegotiationContext;
+    baseResult: QuoteResult;
+    result: QuoteResult;
+    selection: QuoteSimulationSelection;
+    formError: string | null;
+  }
+  | { status: "error"; message: string };
+
+export type SaveQuoteState =
+  | { status: "idle" }
+  | {
+    status: "success";
+    quoteId: string;
+    quoteNumber: number;
+    proposalId: string;
+    proposalUrl: string;
+    validUntil: string;
+  }
   | { status: "error"; message: string };
 
 interface ParsedSelectionResult {
@@ -102,6 +124,13 @@ interface BaseRow {
   nome: string;
 }
 
+interface SavedQuoteRow {
+  quote_id: string;
+  quote_number: number;
+  proposal_id: string;
+  negotiation_stage: string;
+}
+
 function emptySelection(): QuoteSimulationSelection {
   return {
     planId: null,
@@ -127,23 +156,125 @@ function getCommercialDateInSaoPaulo(): string {
     timeZone: "America/Sao_Paulo",
     year: "numeric",
   }).formatToParts(new Date());
+
   const byType = new Map(parts.map((part) => [part.type, part.value]));
+
   return `${byType.get("year")}-${byType.get("month")}-${byType.get("day")}`;
+}
+
+function addDaysToDate(date: string, days: number): string {
+  const result = new Date(`${date}T12:00:00.000Z`);
+  result.setUTCDate(result.getUTCDate() + days);
+  return result.toISOString().slice(0, 10);
+}
+
+function errorResult(message: string): QuoteResult {
+  return {
+    status: "erro",
+    codigo: "entrada_invalida",
+    mensagem: message,
+  };
+}
+
+function buildPublicSnapshot(
+  context: QuoteNegotiationContext,
+  result: QuoteResult,
+  quoteDate: string,
+) {
+  const plans =
+    result.status === "ok"
+      ? result.planos.map((plan) => ({
+        plano: plan.plano,
+        nome: plan.nome,
+        selecionado: plan.selecionado,
+        mensalidade_final_centavos:
+          plan.mensalidade_final_centavos,
+        adesao_final_centavos:
+          plan.adesao_final_centavos,
+        servicos: plan.servicos.map((service) =>
+          service.detalhe
+            ? `${service.nome} - ${service.detalhe}`
+            : service.nome,
+        ),
+        adicionais: plan.adicionais.map((additional) => ({
+          id: additional.id,
+          nome: additional.nome,
+          preco_centavos: additional.preco_centavos,
+          marcado: additional.marcado,
+        })),
+      }))
+      : [];
+
+  return {
+    cliente: {
+      nome: context.client.name,
+      celular: context.client.phone,
+      email: context.client.email,
+    },
+    veiculo: {
+      tipo: context.vehicle.type,
+      marca: context.vehicle.brand,
+      modelo: context.vehicle.model,
+      ano_modelo: context.vehicle.modelYear,
+      placa: context.vehicle.plate,
+    },
+    fipe: {
+      valor_centavos: context.fipe.valueInCents,
+      codigo: context.fipe.code,
+      referencia_codigo: context.fipe.referenceCode,
+      referencia_mes: context.fipe.referenceMonth,
+    },
+    cotacao: {
+      data: quoteDate,
+      status: result.status,
+      motivo:
+        result.status === "fora_da_tabela"
+          ? result.motivo
+          : null,
+      regional:
+        result.status === "ok" || result.status === "fora_da_tabela"
+          ? result.regional
+          : null,
+      tabela:
+        result.status === "ok" || result.status === "fora_da_tabela"
+          ? result.tabela
+          : null,
+      categoria:
+        result.status === "ok" || result.status === "fora_da_tabela"
+          ? result.categoria
+          : null,
+      participacao:
+        result.status === "ok"
+          ? {
+            valor_centavos: result.participacao.valor_centavos,
+            percentual_bps:
+              result.participacao.tipo === "percentual"
+                ? result.participacao.bps
+                : null,
+          }
+          : null,
+      planos: plans,
+    },
+  };
 }
 
 export function parseQuoteSimulationFormData(
   formData: FormData | null,
 ): ParsedSelectionResult {
-  if (!formData) return { selection: emptySelection(), error: null };
+  if (!formData) {
+    return { selection: emptySelection(), error: null };
+  }
 
   const planId = getString(formData, "planId");
   const couponValue = getString(formData, "couponPct");
+
   if (planId && !isCommercialId(planId)) {
     return {
       selection: emptySelection(),
       error: "O plano selecionado é inválido.",
     };
   }
+
   if (!allowedCouponValues.has(couponValue)) {
     return {
       selection: emptySelection(),
@@ -156,37 +287,47 @@ export function parseQuoteSimulationFormData(
 
   for (const [key, value] of formData.entries()) {
     if (typeof value !== "string") continue;
+
     if (key.startsWith("additional:")) {
       const plan = key.slice("additional:".length);
       const additionalId = value.trim();
+
       if (!isCommercialId(plan) || !isCommercialId(additionalId)) {
         return {
           selection: emptySelection(),
           error: "Há um adicional inválido na simulação.",
         };
       }
+
       additionalIdsByPlan[plan] = [
         ...(additionalIdsByPlan[plan] ?? []),
         additionalId,
       ];
     }
+
     if (key.startsWith("adhesion:")) {
       const plan = key.slice("adhesion:".length);
       const rawAmount = value.trim();
+
       if (!rawAmount) continue;
+
       if (!isCommercialId(plan)) {
         return {
           selection: emptySelection(),
           error: "Há uma adesão vinculada a um plano inválido.",
         };
       }
+
       const amountInCents = parseBrazilianMoneyToCents(rawAmount);
+
       if (amountInCents === null) {
         return {
           selection: emptySelection(),
-          error: "Informe a adesão combinada em reais, sem valores negativos.",
+          error:
+            "Informe a adesão combinada em reais, sem valores negativos.",
         };
       }
+
       adhesionsInCentsByPlan[plan] = amountInCents;
     }
   }
@@ -220,14 +361,6 @@ export function buildQuoteInput(
     adicionais: selection.additionalIdsByPlan,
     adesoes: selection.adhesionsInCentsByPlan,
     cupom_pct: selection.couponPct,
-  };
-}
-
-function errorResult(message: string): QuoteResult {
-  return {
-    status: "erro",
-    codigo: "entrada_invalida",
-    mensagem: message,
   };
 }
 
@@ -278,6 +411,7 @@ function buildContext(
       origin: negotiation.fipe_origem,
     },
   };
+
   const selection = emptySelection();
   const baseResult = calculateQuote(
     buildQuoteInput(context, selection),
@@ -299,12 +433,14 @@ export async function loadQuoteSimulation(
   formData: FormData | null = null,
 ): Promise<QuoteSimulationState> {
   const profile = await loadCurrentProfile();
+
   if (profile.status === "not_configured") {
     return {
       status: "error",
       message: "A conexão com o Supabase não está configurada.",
     };
   }
+
   if (profile.status !== "ready") {
     return {
       status: "error",
@@ -313,6 +449,7 @@ export async function loadQuoteSimulation(
   }
 
   const supabase = await createSupabaseServerClient();
+
   const { data: negotiation, error: negotiationError } = await supabase
     .from("negociacoes")
     .select(
@@ -357,7 +494,8 @@ export async function loadQuoteSimulation(
   ) {
     return {
       status: "error",
-      message: "Não foi possível carregar cliente, veículo ou base da negociação.",
+      message:
+        "Não foi possível carregar cliente, veículo ou base da negociação.",
     };
   }
 
@@ -367,9 +505,11 @@ export async function loadQuoteSimulation(
     vehicleResult.data,
     baseResult.data,
   );
+
   if (contextState.status === "error") return contextState;
 
   const parsed = parseQuoteSimulationFormData(formData);
+
   if (parsed.error) {
     return {
       ...contextState,
@@ -382,6 +522,7 @@ export async function loadQuoteSimulation(
     buildQuoteInput(contextState.context, parsed.selection),
     commercialDataset,
   );
+
   return {
     ...contextState,
     result: selectedResult,
@@ -396,5 +537,146 @@ export async function simulateQuoteAction(
   formData: FormData,
 ): Promise<QuoteSimulationState> {
   "use server";
+
   return loadQuoteSimulation(negotiationId, formData);
+}
+
+export async function saveQuoteAction(
+  negotiationId: string,
+  _previousState: SaveQuoteState,
+  formData: FormData,
+): Promise<SaveQuoteState> {
+  "use server";
+
+  const idempotencyKey = getString(formData, "idempotencyKey");
+
+  if (!uuidPattern.test(idempotencyKey)) {
+    return {
+      status: "error",
+      message: "Chave de salvamento inválida. Atualize a página e tente novamente.",
+    };
+  }
+
+  const simulation = await loadQuoteSimulation(negotiationId, formData);
+
+  if (simulation.status === "error") {
+    return { status: "error", message: simulation.message };
+  }
+
+  if (simulation.formError) {
+    return { status: "error", message: simulation.formError };
+  }
+
+  if (simulation.result.status === "erro") {
+    return {
+      status: "error",
+      message: simulation.result.mensagem,
+    };
+  }
+
+  if (
+    simulation.context.stage === "venda" ||
+    simulation.context.stage === "perdida"
+  ) {
+    return {
+      status: "error",
+      message: "Não é possível salvar uma cotação para uma negociação encerrada.",
+    };
+  }
+
+  const quoteDate = getCommercialDateInSaoPaulo();
+  const validUntil = addDaysToDate(quoteDate, 7);
+  const token = idempotencyKey;
+  const tokenHash = createHash("sha256").update(token, "utf8").digest("hex");
+
+  const result = simulation.result;
+  const publicSnapshot = buildPublicSnapshot(
+    simulation.context,
+    result,
+    quoteDate,
+  );
+
+  const snapshot = JSON.parse(
+    JSON.stringify({
+      negotiation_id: simulation.context.negotiationId,
+      data_cotacao: quoteDate,
+      contexto: simulation.context,
+      selecao: simulation.selection,
+      resultado: simulation.result,
+      public_snapshot: publicSnapshot,
+    }),
+  ) as Json;
+
+  const supabase = await createSupabaseServerClient();
+
+  const { data, error } = await supabase.rpc("save_quote_and_proposal", {
+    p_negociacao_id: negotiationId,
+    p_data_cotacao: quoteDate,
+    p_resultado_status:
+      result.status === "ok" ? "ok" : "fora_da_tabela",
+    p_motivo_fora_tabela:
+      result.status === "fora_da_tabela" ? result.motivo : null,
+    p_valor_fipe_centavos: simulation.context.fipe.valueInCents,
+    p_fipe_codigo: simulation.context.fipe.code,
+    p_fipe_referencia_codigo: simulation.context.fipe.referenceCode,
+    p_fipe_referencia_mes: simulation.context.fipe.referenceMonth,
+    p_fipe_provedor: simulation.context.fipe.provider,
+    p_fipe_origem: simulation.context.fipe.origin,
+    p_snapshot: snapshot,
+    p_public_snapshot: publicSnapshot,
+    p_token_hash: `\\x${tokenHash}`,
+    p_valida_ate: validUntil,
+    p_idempotency_key: idempotencyKey,
+  });
+
+  if (error) {
+    console.error("Erro ao salvar cotação e proposta:", error);
+
+    return {
+      status: "error",
+      message:
+        "Não foi possível salvar a cotação e gerar a proposta. Nenhuma etapa foi avançada. Tente novamente.",
+    };
+  }
+
+  const saved = (Array.isArray(data) ? data[0] : data) as
+    | SavedQuoteRow
+    | null;
+
+  if (
+    !saved ||
+    !saved.quote_id ||
+    saved.quote_number === null ||
+    !saved.proposal_id
+  ) {
+    return {
+      status: "error",
+      message:
+        "O banco não retornou os dados da cotação salva. Tente novamente usando a mesma chave de salvamento.",
+    };
+  }
+
+  const { headers } = await import("next/headers");
+  const requestHeaders = await headers();
+  const host = requestHeaders.get("x-forwarded-host") ??
+    requestHeaders.get("host");
+
+  const protocol =
+    requestHeaders.get("x-forwarded-proto") ??
+    (process.env.NODE_ENV === "production" ? "https" : "http");
+
+  const baseUrl =
+    process.env.NEXT_PUBLIC_SITE_URL ??
+    (host ? `${protocol}://${host}` : "http://localhost:3000");
+
+  const proposalUrl = new URL(`/proposta/${token}`, baseUrl).toString();
+
+  return {
+    status: "success",
+    quoteId: saved.quote_id,
+    quoteNumber: Number(saved.quote_number),
+    proposalId: saved.proposal_id,
+    proposalUrl,
+    validUntil,
+  };
 }

@@ -1,3 +1,6 @@
+
+//src/app/(dashboard)/cotacoes/negociacao/[negotiationId]/page.tsx
+
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Notice } from "@/components/shared/feedback";
@@ -6,6 +9,7 @@ import { QuoteSimulationPanel } from "@/features/cotacoes/quote-simulation-panel
 import { formatMoneyFromCents } from "@/lib/money";
 import {
   loadQuoteSimulation,
+  saveQuoteAction,
   simulateQuoteAction,
 } from "@/server/actions/quote-simulation";
 import {
@@ -27,7 +31,9 @@ function detail(label: string, value: string | null) {
       <dt className="text-xs font-medium uppercase tracking-wide text-muted">
         {label}
       </dt>
-      <dd className="mt-1 break-words text-sm font-semibold">{value ?? "Não informado"}</dd>
+      <dd className="mt-1 wrap-break-word text-sm font-semibold">
+        {value ?? "Não informado"}
+      </dd>
     </div>
   );
 }
@@ -36,6 +42,7 @@ export default async function NegotiationQuotePage({
   params,
 }: NegotiationQuotePageProps) {
   const { negotiationId } = await params;
+
   if (!negotiationId) notFound();
 
   const initialState = await loadQuoteSimulation(negotiationId);
@@ -62,6 +69,7 @@ export default async function NegotiationQuotePage({
                 <h2 className="text-base font-semibold">
                   {initialState.context.client.name}
                 </h2>
+
                 <p className="mt-1 text-sm text-muted">
                   {initialState.context.vehicle.brand}{" "}
                   {initialState.context.vehicle.model}
@@ -73,6 +81,7 @@ export default async function NegotiationQuotePage({
                     : ""}
                 </p>
               </div>
+
               <span className="inline-flex w-fit rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-800">
                 {getStageLabel(initialState.context.stage)}
               </span>
@@ -85,10 +94,15 @@ export default async function NegotiationQuotePage({
               {detail("UF", initialState.context.uf)}
               {detail(
                 "FIPE",
-                formatMoneyFromCents(initialState.context.fipe.valueInCents),
+                formatMoneyFromCents(
+                  initialState.context.fipe.valueInCents,
+                ),
               )}
               {detail("Código FIPE", initialState.context.fipe.code)}
-              {detail("Referência", initialState.context.fipe.referenceMonth)}
+              {detail(
+                "Referência",
+                initialState.context.fipe.referenceMonth,
+              )}
               {detail(
                 "Criada em",
                 formatCommercialDate(initialState.context.createdAt),
@@ -98,6 +112,7 @@ export default async function NegotiationQuotePage({
 
           <QuoteSimulationPanel
             action={simulateQuoteAction.bind(null, negotiationId)}
+            saveAction={saveQuoteAction.bind(null, negotiationId)}
             initialState={initialState}
           />
         </div>

@@ -1,3 +1,5 @@
+//src/features/cotacoes/engine/types.ts
+
 export type VehicleType = "carro" | "moto" | "caminhao";
 
 export interface CommercialData {

@@ -194,3 +194,27 @@ export async function createNegotiationAction(
   revalidatePath("/inicio");
   redirect("/negociacoes?criada=1");
 }
+
+export async function changeNegotiationStage(negotiationId: string, formData: FormData) {
+  const stage = getString(formData, "stage");
+  const reason = getString(formData, "reason").trim();
+  const profile = await loadCurrentProfile();
+  if (profile.status !== "ready") redirect("/login");
+
+  if (!["em_negociacao", "venda", "perdida"].includes(stage) ||
+      (stage === "perdida" && !reason)) {
+    redirect("/negociacoes?etapa=erro");
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase.rpc("update_negotiation_stage", {
+    p_negociacao_id: negotiationId,
+    p_nova_etapa: stage,
+    p_motivo: reason || null,
+  });
+  if (error) redirect("/negociacoes?etapa=erro");
+
+  revalidatePath("/negociacoes");
+  revalidatePath(`/cotacoes/negociacao/${negotiationId}`);
+  redirect("/negociacoes?etapa=atualizada");
+}

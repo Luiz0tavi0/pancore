@@ -79,7 +79,9 @@ Cada cotação é independente e imutável depois de gravada.
 - Venda.
 - Perdida.
 
-O sistema deve permitir acompanhar as negociações conforme essas etapas.
+O cadastro inicia em `novo_lead`. Abrir a tela de cotação e simular valores mantém a etapa atual. A primeira gravação bem-sucedida de uma cotação com proposta muda a etapa para `cotacao` na mesma transação. Um resultado fora da tabela fica registrado sem proposta e sem alteração de etapa.
+
+O vendedor avança manualmente de `cotacao` para `em_negociacao` e registra a venda ao fechar o negócio. Uma negociação ainda aberta pode ser encerrada como `perdida` com o motivo informado.
 
 ## 5. Cadastro de clientes
 

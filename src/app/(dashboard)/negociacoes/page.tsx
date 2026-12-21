@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Calculator, Plus, Search } from "lucide-react";
 import { EmptyState, Notice } from "@/components/shared/feedback";
+import { changeNegotiationStage } from "@/features/negociacoes/actions";
 import { PageHeading } from "@/components/shared/page-heading";
 import {
   formatCommercialDate,
@@ -25,7 +26,7 @@ const stageStyles: Record<NegotiationStage, string> = {
 };
 
 interface NegotiationsPageProps {
-  searchParams: Promise<{ criada?: string }>;
+  searchParams: Promise<{ criada?: string; etapa?: string }>;
 }
 
 export default async function NegotiationsPage({
@@ -50,6 +51,15 @@ export default async function NegotiationsPage({
         title="Negociações"
       />
 
+      {query.etapa && (
+        <div className="mb-5">
+          {query.etapa === "atualizada" ? (
+            <Notice tone="success">Etapa atualizada.</Notice>
+          ) : (
+            <Notice tone="error">Não foi possível atualizar a etapa. Confira a etapa atual e informe o motivo ao encerrar como perdida.</Notice>
+          )}
+        </div>
+      )}
       {query.criada === "1" && (
         <div className="mb-5">
           <Notice tone="success">Negociação registrada com sucesso.</Notice>
@@ -85,73 +95,73 @@ export default async function NegotiationsPage({
           />
         ) : (
           <>
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <p className="text-sm text-muted">
-                Exibindo as {result.data.length} negociações mais recentes
-              </p>
-            </div>
-            <div className="space-y-3 md:hidden">
-              {result.data.map((negotiation) => (
-                <article className="rounded-2xl border border-border bg-surface p-4 shadow-sm" key={negotiation.id}>
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="truncate font-semibold">{negotiation.clientName}</p>
-                      <p className="mt-1 truncate text-sm text-muted">{negotiation.vehicleDescription}</p>
-                    </div>
-                    <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${stageStyles[negotiation.stage]}`}>
-                      {getStageLabel(negotiation.stage)}
-                    </span>
-                  </div>
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border pt-3 text-xs text-muted">
-                    <span>Circulação: {negotiation.circulationState}</span>
-                    <span>{formatCommercialDate(negotiation.createdAt)}</span>
-                  </div>
-                  <p className="mt-2 truncate text-xs text-muted">
-                    Responsável: {negotiation.ownerName}
-                  </p>
-                  <Link
-                    className="mt-4 inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border px-3 text-sm font-medium transition-colors hover:bg-background"
-                    href={`/cotacoes/negociacao/${negotiation.id}`}
-                  >
-                    <Calculator aria-hidden="true" size={16} />
-                    Cotar
-                  </Link>
-                </article>
-              ))}
-            </div>
-            <div className="hidden overflow-hidden rounded-2xl border border-border bg-surface shadow-sm md:block">
+            <p className="mb-4 text-sm text-muted">
+              Exibindo as {result.data.length} negociações mais recentes
+            </p>
+
+            <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-sm">
               <div className="overflow-x-auto">
-                <table className="w-full min-w-172.5 table-fixed text-left text-sm">
+                <table className="w-full min-w-[640px] text-left text-sm">
                   <thead className="bg-background text-xs uppercase tracking-wide text-muted">
                     <tr>
-                      <th className="w-[24%] px-5 py-4 font-medium">Cliente</th>
-                      <th className="w-[29%] px-5 py-4 font-medium">Veículo</th>
-                      <th className="w-[18%] px-5 py-4 font-medium">Etapa</th>
-                      <th className="w-[13%] px-5 py-4 font-medium">UF</th>
-                      <th className="w-[12%] px-5 py-4 font-medium">Data</th>
-                      <th className="w-[4%] px-5 py-4 font-medium" aria-label="Ações" />
+                      <th className="px-4 py-3 font-medium">Cliente</th>
+                      <th className="px-4 py-3 font-medium">Veículo</th>
+                      <th className="px-4 py-3 font-medium">Etapa</th>
+                      <th className="px-4 py-3 font-medium">UF</th>
+                      <th className="px-4 py-3 font-medium">Data</th>
+                      <th className="px-4 py-3 text-right font-medium">
+                        <span className="sr-only">Ações</span>
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
                     {result.data.map((negotiation) => (
-                      <tr key={negotiation.id}>
-                        <td className="truncate px-5 py-4 font-medium">{negotiation.clientName}</td>
-                        <td className="truncate px-5 py-4 text-muted">{negotiation.vehicleDescription}</td>
-                        <td className="px-5 py-4">
-                          <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${stageStyles[negotiation.stage]}`}>
+                      <tr className="align-middle" key={negotiation.id}>
+                        <td className="max-w-[12rem] truncate px-4 py-3 font-medium">
+                          {negotiation.clientName}
+                        </td>
+                        <td className="max-w-[14rem] truncate px-4 py-3 text-muted">
+                          {negotiation.vehicleDescription}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3">
+                          <span
+                            className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${stageStyles[negotiation.stage]}`}
+                          >
                             {getStageLabel(negotiation.stage)}
                           </span>
                         </td>
-                        <td className="px-5 py-4 text-muted">{negotiation.circulationState}</td>
-                        <td className="px-5 py-4 text-muted">{formatCommercialDate(negotiation.createdAt)}</td>
-                        <td className="px-5 py-4 text-right">
-                          <Link
-                            aria-label={`Cotar negociação de ${negotiation.clientName}`}
-                            className="inline-flex size-9 items-center justify-center rounded-xl border border-border transition-colors hover:bg-background"
-                            href={`/cotacoes/negociacao/${negotiation.id}`}
-                          >
-                            <Calculator aria-hidden="true" size={16} />
-                          </Link>
+                        <td className="whitespace-nowrap px-4 py-3 text-muted">
+                          {negotiation.circulationState}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-muted">
+                          {formatCommercialDate(negotiation.createdAt)}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          {negotiation.stage !== "venda" && negotiation.stage !== "perdida" && (
+                            <div className="space-y-2">
+                              <Link
+                                className="inline-flex min-h-9 items-center gap-2 rounded-xl border border-border px-3 transition-colors hover:bg-background"
+                                href={`/cotacoes/negociacao/${negotiation.id}`}
+                              >
+                                <Calculator aria-hidden="true" size={16} />
+                                {negotiation.stage === "novo_lead" ? "Iniciar cotação" : "Nova cotação"}
+                              </Link>
+                              {negotiation.stage !== "novo_lead" && (
+                                <form action={changeNegotiationStage.bind(null, negotiation.id)}>
+                                  <button className="text-institutional underline" name="stage" type="submit" value={negotiation.stage === "cotacao" ? "em_negociacao" : "venda"}>
+                                    {negotiation.stage === "cotacao" ? "Iniciar negociação" : "Marcar como venda"}
+                                  </button>
+                                </form>
+                              )}
+                              <details>
+                                <summary className="cursor-pointer text-muted">Marcar como perdida</summary>
+                                <form action={changeNegotiationStage.bind(null, negotiation.id)} className="mt-2 flex justify-end gap-2">
+                                  <input aria-label="Motivo da perda" className="w-36 rounded-lg border border-border px-2" maxLength={500} name="reason" placeholder="Motivo da perda" required />
+                                  <button className="rounded-lg border border-border px-2" name="stage" type="submit" value="perdida">Confirmar</button>
+                                </form>
+                              </details>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -162,7 +172,6 @@ export default async function NegotiationsPage({
           </>
         )}
       </section>
-
     </div>
   );
 }

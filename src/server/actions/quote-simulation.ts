@@ -1,12 +1,12 @@
 
 import { createHash } from "node:crypto";
+import { revalidatePath } from "next/cache";
 import commercialData from "../../../docs/requisitos/dados.json";
 import { calculateQuote } from "@/features/cotacoes/engine";
 import type {
   CommercialData,
   QuoteInput,
   QuoteResult,
-  SuccessfulQuote,
   VehicleType,
 } from "@/features/cotacoes/engine/types";
 import { parseBrazilianMoneyToCents } from "@/lib/money";
@@ -74,6 +74,7 @@ export type QuoteSimulationState =
 
 export type SaveQuoteState =
   | { status: "idle" }
+  | { status: "recorded_outside_table"; quoteNumber: number }
   | {
     status: "success";
     quoteId: string;
@@ -127,7 +128,7 @@ interface BaseRow {
 interface SavedQuoteRow {
   quote_id: string;
   quote_number: number;
-  proposal_id: string;
+  proposal_id: string | null;
   negotiation_stage: string;
 }
 
@@ -584,6 +585,10 @@ export async function saveQuoteAction(
     };
   }
 
+  if (simulation.result.status === "ok" && !simulation.result.plano_escolhido) {
+    return { status: "error", message: "Selecione um plano antes de salvar a cotação." };
+  }
+
   const quoteDate = getCommercialDateInSaoPaulo();
   const validUntil = addDaysToDate(quoteDate, 7);
   const token = idempotencyKey;
@@ -646,14 +651,26 @@ export async function saveQuoteAction(
   if (
     !saved ||
     !saved.quote_id ||
-    saved.quote_number === null ||
-    !saved.proposal_id
+    saved.quote_number === null
   ) {
     return {
       status: "error",
       message:
         "O banco não retornou os dados da cotação salva. Tente novamente usando a mesma chave de salvamento.",
     };
+  }
+
+  revalidatePath("/negociacoes");
+  revalidatePath("/cotacoes");
+  revalidatePath(`/cotacoes/negociacao/${negotiationId}`);
+  revalidatePath("/inicio");
+
+  if (result.status === "fora_da_tabela") {
+    return { status: "recorded_outside_table", quoteNumber: Number(saved.quote_number) };
+  }
+
+  if (!saved.proposal_id) {
+    return { status: "error", message: "O banco não retornou a proposta. Confira o histórico da cotação." };
   }
 
   const { headers } = await import("next/headers");

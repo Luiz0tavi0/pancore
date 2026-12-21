@@ -1,12 +1,10 @@
 
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import {
   BadgePercent,
   Calculator,
-  CheckCircle2,
-  Circle,
   Copy,
   ExternalLink,
   Save,
@@ -116,32 +114,30 @@ export function QuoteSimulationPanel({
   action,
   saveAction,
 }: QuoteSimulationPanelProps) {
-  const formRef = useRef<HTMLFormElement>(null);
-  const [idempotencyKey, setIdempotencyKey] = useState("");
+  const idempotencyKey = useRef<string>(null);
+  const [needsSimulation, setNeedsSimulation] = useState(true);
 
   const [state, formAction, simulationPending] = useActionState(
-    action,
+    async (previousState: QuoteSimulationState, formData: FormData) => {
+      const result = await action(previousState, formData);
+      setNeedsSimulation(false);
+      return result;
+    },
     initialState,
   );
 
   const [saveState, saveFormAction, savePending] = useActionState(
-    saveAction,
+    (previousState: SaveQuoteState, formData: FormData) => {
+      idempotencyKey.current ??= window.crypto.randomUUID();
+      formData.set("idempotencyKey", idempotencyKey.current);
+      return saveAction(previousState, formData);
+    },
     { status: "idle" } as SaveQuoteState,
   );
-
-  useEffect(() => {
-    setIdempotencyKey(window.crypto.randomUUID());
-  }, []);
 
   const pending = simulationPending || savePending;
   const source = getPlansSource(state);
   const selectedQuote = state.status === "ready" ? state.result : null;
-
-  function submitForm() {
-    if (formRef.current && !pending) {
-      formRef.current.requestSubmit();
-    }
-  }
 
   async function copyProposalUrl() {
     if (saveState.status !== "success") return;
@@ -157,24 +153,24 @@ export function QuoteSimulationPanel({
     return <QuoteStatus state={state} />;
   }
 
+  if (state.context.stage === "venda" || state.context.stage === "perdida") {
+    return <Notice tone="warning">A negociação foi encerrada e não aceita novas cotações.</Notice>;
+  }
+
   if (!source || source.status !== "ok") {
     return (
       <div className="space-y-5">
         <QuoteStatus state={state} />
-        {state.status === "ready" && (
+        {saveState.status === "error" && <Notice tone="error">{saveState.message}</Notice>}
+        {saveState.status === "recorded_outside_table" && (
+          <Notice tone="success">
+            Cotação nº {saveState.quoteNumber} registrada sem proposta. A etapa foi mantida.
+          </Notice>
+        )}
+        {state.result.status === "fora_da_tabela" && saveState.status !== "recorded_outside_table" && (
           <form action={saveFormAction}>
-            <input
-              name="idempotencyKey"
-              type="hidden"
-              value={idempotencyKey}
-            />
-            <button
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-institutional px-5 text-sm font-semibold text-white disabled:opacity-50"
-              disabled={pending || !idempotencyKey || saveState.status === "success"}
-              type="submit"
-            >
-              <Save size={18} />
-              {savePending ? "Salvando..." : "Salvar cotação e gerar proposta"}
+            <button className="rounded-xl border border-border px-4 py-2" disabled={pending} type="submit">
+              {savePending ? "Registrando..." : "Registrar cotação fora da tabela"}
             </button>
           </form>
         )}
@@ -190,9 +186,9 @@ export function QuoteSimulationPanel({
 
   return (
     <div className="space-y-6">
-      {/* <form
-        ref={formRef}
+      <form
         action={formAction}
+        onChange={() => setNeedsSimulation(true)}
         className="space-y-6"
       >
         <QuoteStatus state={state} />
@@ -217,7 +213,6 @@ export function QuoteSimulationPanel({
                 }
                 name="couponPct"
                 disabled={pending}
-                onChange={submitForm}
               >
                 <option value="">Sem cupom</option>
                 <option value="5">5%</option>
@@ -265,28 +260,14 @@ export function QuoteSimulationPanel({
 
                   <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-border px-3 py-1.5 text-sm font-medium">
                     <input
-                      className="sr-only"
+                      className="accent-green"
                       defaultChecked={isSelected}
                       name="planId"
                       type="radio"
                       value={plan.plano}
                       disabled={pending}
-                      onChange={submitForm}
                     />
-                    {isSelected ? (
-                      <CheckCircle2
-                        aria-hidden="true"
-                        className="text-green"
-                        size={18}
-                      />
-                    ) : (
-                      <Circle
-                        aria-hidden="true"
-                        className="text-muted"
-                        size={18}
-                      />
-                    )}
-                    {isSelected ? "Selecionado" : "Selecionar"}
+                    Selecionar
                   </label>
                 </div>
 
@@ -340,7 +321,6 @@ export function QuoteSimulationPanel({
                     inputMode="decimal"
                     placeholder="R$ 0,00"
                     disabled={pending}
-                    onBlur={submitForm}
                   />
                 </label>
 
@@ -365,7 +345,6 @@ export function QuoteSimulationPanel({
                             type="checkbox"
                             value={additional.id}
                             disabled={pending}
-                            onChange={submitForm}
                           />
                           <span className="min-w-0 flex-1">
                             <span className="block font-medium">
@@ -411,26 +390,6 @@ export function QuoteSimulationPanel({
             {simulationPending ? "Calculando..." : "Atualizar simulação"}
           </button>
         </div>
-      </form> */}
-      <input
-        name="idempotencyKey"
-        type="hidden"
-        value={idempotencyKey}
-      />
-      {/* <button
-        className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-green px-5 text-sm font-semibold text-white shadow-lg transition-colors hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60"
-        disabled={pending || !idempotencyKey}
-        formAction={saveFormAction}
-        type="submit"
-      >
-      </button> */}
-      <form action={saveFormAction} className="space-y-4">
-        <input
-          name="idempotencyKey"
-          type="hidden"
-          value={idempotencyKey}
-        />
-
         {saveState.status === "error" && (
           <Notice tone="error">{saveState.message}</Notice>
         )}
@@ -475,14 +434,22 @@ export function QuoteSimulationPanel({
           </section>
         )}
 
+        {needsSimulation && saveState.status !== "success" && (
+          <p className="text-sm text-muted">Selecione um plano e atualize a simulação antes de salvar.</p>
+        )}
+
         <div className="flex justify-end">
           <button
             className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-green px-5 text-sm font-semibold text-white shadow-lg transition-colors hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60"
             disabled={
               pending ||
-              !idempotencyKey ||
+              needsSimulation ||
+              selectedQuote?.status !== "ok" ||
+              selectedQuote.plano_escolhido === null ||
+              (state.status === "ready" && state.formError !== null) ||
               saveState.status === "success"
             }
+            formAction={saveFormAction}
             type="submit"
           >
             <Save size={18} />

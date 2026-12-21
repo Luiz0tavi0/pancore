@@ -101,7 +101,7 @@ export function AppShell({ children, profile, email, baseName }: AppShellProps) 
     <div className="flex min-h-screen">
       <aside
         className={`sticky top-0 hidden h-screen shrink-0 flex-col bg-[#14283F] px-3 py-5 text-white transition-[width] duration-200 lg:flex ${
-          collapsed ? "w-[76px]" : "w-64"
+          collapsed ? "w-19" : "w-64"
         }`}
       >
         {renderBrand()}
@@ -145,7 +145,7 @@ export function AppShell({ children, profile, email, baseName }: AppShellProps) 
       )}
 
       <div className="flex min-h-screen min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex min-h-[72px] items-center justify-between gap-3 border-b border-border bg-surface/95 px-4 backdrop-blur sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-30 flex min-h-18 items-center justify-between gap-3 border-b border-border bg-surface/95 px-4 backdrop-blur sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-2">
             <button
               aria-label="Abrir menu"

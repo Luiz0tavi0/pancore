@@ -447,6 +447,8 @@ select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111
 
 do $$
 declare
+  v_workflow_quote record;
+  v_workflow_retry record;
   v_rows bigint;
   v_created record;
   v_reused record;
@@ -541,12 +543,13 @@ begin
     raise exception 'seller deleted another user vehicle';
   end if;
 
-  update public.negociacoes set etapa = 'em_negociacao'
-  where id = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
-  get diagnostics v_rows = row_count;
-  if v_rows <> 0 then
-    raise exception 'seller updated another user negotiation';
-  end if;
+  begin
+    update public.negociacoes set etapa = 'em_negociacao'
+    where id = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+    raise exception 'seller updated another negotiation stage directly';
+  exception when insufficient_privilege then
+    null;
+  end;
   begin
     delete from public.negociacoes where id = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
     get diagnostics v_rows = row_count;
@@ -639,13 +642,15 @@ begin
   exception when insufficient_privilege then
     null;
   end;
-  update public.negociacoes
-  set etapa = 'em_negociacao'
-  where id = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
-  get diagnostics v_rows = row_count;
-  if v_rows <> 1 then
-    raise exception 'seller could not update own negotiation stage';
-  end if;
+  begin
+    update public.negociacoes
+    set etapa = 'em_negociacao'
+    where id = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    raise exception 'seller changed own stage outside the RPC';
+  exception when insufficient_privilege then
+    null;
+  end;
+  perform public.update_negotiation_stage('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', 'em_negociacao');
   begin
     update public.negociacoes
     set valor_fipe_centavos = 1
@@ -717,6 +722,79 @@ begin
     ) then
     raise exception 'RPC did not create an owned negotiation using the profile base';
   end if;
+
+  -- Roll back workflow fixtures before the later RLS assertions count records.
+  begin
+    begin
+      perform public.update_negotiation_stage(v_created.negociacao_id, 'cotacao');
+      raise exception 'lead advanced without a proposal';
+    exception when invalid_parameter_value then
+      null;
+    end;
+
+    select * into v_workflow_quote from public.save_quote_and_proposal(
+      v_created.negociacao_id, current_date, 'fora_da_tabela', 'nao_coberto',
+      7782900, null, null, null, 'manual', 'manual', '{}'::jsonb, null, null, null,
+      '91000000-0000-4000-8000-000000000001'
+    );
+    select * into v_workflow_retry from public.save_quote_and_proposal(
+      v_created.negociacao_id, current_date, 'fora_da_tabela', 'nao_coberto',
+      7782900, null, null, null, 'manual', 'manual', '{}'::jsonb, null, null, null,
+      '91000000-0000-4000-8000-000000000001'
+    );
+    if v_workflow_quote.quote_id is null
+      or v_workflow_quote.proposal_id is not null
+      or v_workflow_quote.negotiation_stage is distinct from 'novo_lead'
+      or v_workflow_retry.quote_id is distinct from v_workflow_quote.quote_id then
+      raise exception 'outside-table quote created a proposal, changed stage or was not idempotent';
+    end if;
+
+    select * into v_workflow_quote from public.save_quote_and_proposal(
+      v_created.negociacao_id, current_date, 'ok', null,
+      7782900, null, null, null, 'manual', 'manual', '{}'::jsonb, '{}'::jsonb,
+      decode(repeat('42', 32), 'hex'), current_date + 7,
+      '91000000-0000-4000-8000-000000000002'
+    );
+    if v_workflow_quote.proposal_id is null
+      or v_workflow_quote.negotiation_stage is distinct from 'cotacao'
+      or not exists (
+        select 1 from public.negociacao_historico h
+        where h.negociacao_id = v_created.negociacao_id
+          and h.etapa_anterior = 'novo_lead' and h.nova_etapa = 'cotacao'
+      ) then
+      raise exception 'successful quote did not create a proposal and move the lead to quotation';
+    end if;
+
+    begin
+      perform public.save_quote_and_proposal(
+        v_created.negociacao_id, current_date, 'ok', null,
+        7782900, null, null, null, 'manual', 'manual', '{}'::jsonb, '{}'::jsonb,
+        decode(repeat('42', 32), 'hex'), current_date + 7,
+        '91000000-0000-4000-8000-000000000003'
+      );
+      raise exception 'a duplicate proposal token unexpectedly succeeded';
+    exception when unique_violation then
+      null;
+    end;
+    if exists (
+      select 1 from public.cotacoes c
+      where c.idempotency_key = '91000000-0000-4000-8000-000000000003'
+    ) then
+      raise exception 'failed proposal left a persisted quote';
+    end if;
+
+    perform public.update_negotiation_stage(v_created.negociacao_id, 'em_negociacao');
+    perform public.update_negotiation_stage(v_created.negociacao_id, 'venda');
+    if not exists (
+      select 1 from public.negociacoes n
+      where n.id = v_created.negociacao_id and n.etapa = 'venda'
+    ) then
+      raise exception 'seller could not complete the manual workflow';
+    end if;
+    raise sqlstate 'PT001';
+  exception when sqlstate 'PT001' then
+    null;
+  end;
 
   select * into v_reused
   from public.create_negotiation(

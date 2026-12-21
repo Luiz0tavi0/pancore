@@ -57,7 +57,36 @@ export interface Database {
           updated_at?: string;
         }
       >;
-
+      propostas: Table<
+        {
+          id: string;
+          cotacao_id: string;
+          owner_id: string;
+          token_hash: string;
+          public_snapshot: Json;
+          valida_ate: string;
+          revoked_at: string | null;
+          created_at: string;
+        },
+        {
+          id?: string;
+          cotacao_id: string;
+          owner_id: string;
+          token_hash: string;
+          public_snapshot: Json;
+          valida_ate: string;
+          revoked_at?: string | null;
+          created_at?: string;
+        },
+        {
+          cotacao_id?: string;
+          owner_id?: string;
+          token_hash?: string;
+          public_snapshot?: Json;
+          valida_ate?: string;
+          revoked_at?: string | null;
+        }
+      >;
       bases: Table<
         {
           id: string;
@@ -337,7 +366,7 @@ export interface Database {
         Returns: Array<{
           quote_id: string;
           quote_number: number;
-          proposal_id: string;
+          proposal_id: string | null;
           negotiation_stage: string;
         }>;
       };

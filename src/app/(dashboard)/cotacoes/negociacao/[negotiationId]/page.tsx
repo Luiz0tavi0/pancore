@@ -2,10 +2,13 @@
 //src/app/(dashboard)/cotacoes/negociacao/[negotiationId]/page.tsx
 
 import type { Metadata } from "next";
+import { io } from "next/cache";
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import { Notice } from "@/components/shared/feedback";
+import { LoadingRows, Notice } from "@/components/shared/feedback";
 import { PageHeading } from "@/components/shared/page-heading";
 import { QuoteSimulationPanel } from "@/features/cotacoes/quote-simulation-panel";
+import { QuotesSectionList } from "./QuotesSection";
 import { formatMoneyFromCents } from "@/lib/money";
 import {
   loadQuoteSimulation,
@@ -38,9 +41,16 @@ function detail(label: string, value: string | null) {
   );
 }
 
-export default async function NegotiationQuotePage({
-  params,
-}: NegotiationQuotePageProps) {
+export default function NegotiationQuotePage(props: NegotiationQuotePageProps) {
+  return (
+    <Suspense fallback={<LoadingRows />}>
+      <NegotiationQuoteContent {...props} />
+    </Suspense>
+  );
+}
+
+async function NegotiationQuoteContent({ params }: NegotiationQuotePageProps) {
+  await io();
   const { negotiationId } = await params;
 
   if (!negotiationId) notFound();
@@ -117,6 +127,8 @@ export default async function NegotiationQuotePage({
           />
         </div>
       )}
+
+      {initialState.status === "ready" && <QuotesSectionList quotes={[]} />}
     </div>
   );
 }

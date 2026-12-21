@@ -26,6 +26,10 @@ export interface QuoteOverviewRow {
   fipeValueInCents: number;
   clientName: string;
   vehicleDescription: string;
+  idempotencyKey: string | null;
+  validaAte: string | null;
+  revokedAt: string | null;
+  status: "ativa" | "vencida" | "revogada" | "sem_proposta";
 }
 
 export type AvailableStatesResult = QueryResult<string[]>;
@@ -176,9 +180,13 @@ export async function getQuotesOverview(): Promise<QueryResult<QuoteOverviewRow[
     };
   }
   const supabase = await createSupabaseServerClient();
+
+  // Carregar cotações com idempotency_key para construir links de proposta
   const { data: quotes, error } = await supabase
     .from("cotacoes")
-    .select("id, numero, negociacao_id, data_cotacao, resultado_status, valor_fipe_centavos")
+    .select(
+      "id, numero, negociacao_id, data_cotacao, resultado_status, valor_fipe_centavos, idempotency_key",
+    )
     .order("created_at", { ascending: false })
     .limit(50);
 
@@ -215,11 +223,45 @@ export async function getQuotesOverview(): Promise<QueryResult<QuoteOverviewRow[
     };
   }
 
+  // Carregar propostas vinculadas às cotações para informar status e validade
+  const quoteIds = quotes.map(({ id }) => id);
+  const { data: proposals, error: proposalsError } = await supabase
+    .from("propostas")
+    .select("cotacao_id, valida_ate, revoked_at")
+    .in("cotacao_id", quoteIds);
+  if (proposalsError || !proposals) {
+    return {
+      status: "error",
+      message: "Não foi possível carregar as propostas vinculadas às cotações.",
+    };
+  }
+  const proposalByQuote = new Map(
+    proposals.map((proposal) => [proposal.cotacao_id, proposal]),
+  );
+
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+
   const negotiationById = new Map(negotiations.map((negotiation) => [negotiation.id, negotiation]));
   return {
     status: "ok",
     data: quotes.map((quote) => {
       const negotiation = negotiationById.get(quote.negociacao_id);
+      const proposal = proposalByQuote.get(quote.id);
+      let status: "ativa" | "vencida" | "revogada" | "sem_proposta" = "sem_proposta";
+      if (proposal && quote.resultado_status === "ok") {
+        if (proposal.revoked_at) {
+          status = "revogada";
+        } else if (proposal.valida_ate < today) {
+          status = "vencida";
+        } else {
+          status = "ativa";
+        }
+      }
       return {
         id: quote.id,
         number: quote.numero,
@@ -232,6 +274,10 @@ export async function getQuotesOverview(): Promise<QueryResult<QuoteOverviewRow[
         vehicleDescription: negotiation
           ? related.vehicles.get(negotiation.veiculo_id) ?? "Veículo indisponível"
           : "Veículo indisponível",
+        idempotencyKey: status === "sem_proposta" ? null : quote.idempotency_key ?? null,
+        validaAte: proposal?.valida_ate ?? null,
+        revokedAt: proposal?.revoked_at ?? null,
+        status,
       };
     }),
   };

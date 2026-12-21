@@ -1,8 +1,10 @@
 //src/app/(dashboard)/negociacoes/page.tsx
 import type { Metadata } from "next";
+import { io } from "next/cache";
+import { Suspense } from "react";
 import Link from "next/link";
 import { Calculator, Plus, Search } from "lucide-react";
-import { EmptyState, Notice } from "@/components/shared/feedback";
+import { EmptyState, LoadingRows, Notice } from "@/components/shared/feedback";
 import { changeNegotiationStage } from "@/features/negociacoes/actions";
 import { PageHeading } from "@/components/shared/page-heading";
 import {
@@ -29,9 +31,16 @@ interface NegotiationsPageProps {
   searchParams: Promise<{ criada?: string; etapa?: string }>;
 }
 
-export default async function NegotiationsPage({
-  searchParams,
-}: NegotiationsPageProps) {
+export default function NegotiationsPage(props: NegotiationsPageProps) {
+  return (
+    <Suspense fallback={<LoadingRows />}>
+      <NegotiationsContent {...props} />
+    </Suspense>
+  );
+}
+
+async function NegotiationsContent({ searchParams }: NegotiationsPageProps) {
+  await io();
   const [result, profileResult, query] = await Promise.all([
     getNegotiationsOverview(),
     loadCurrentProfile(),

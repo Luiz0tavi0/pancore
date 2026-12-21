@@ -172,7 +172,9 @@ export async function getNegotiationsOverview(): Promise<
   };
 }
 
-export async function getQuotesOverview(): Promise<QueryResult<QuoteOverviewRow[]>> {
+export async function getQuotesOverview(
+  negotiationId?: string,
+): Promise<QueryResult<QuoteOverviewRow[]>> {
   if (!getPublicSupabaseConfig().configured) {
     return {
       status: "error",
@@ -182,13 +184,16 @@ export async function getQuotesOverview(): Promise<QueryResult<QuoteOverviewRow[
   const supabase = await createSupabaseServerClient();
 
   // Carregar cotações com idempotency_key para construir links de proposta
-  const { data: quotes, error } = await supabase
+  const quotesQuery = supabase
     .from("cotacoes")
     .select(
       "id, numero, negociacao_id, data_cotacao, resultado_status, valor_fipe_centavos, idempotency_key",
     )
-    .order("created_at", { ascending: false })
-    .limit(50);
+    .order("created_at", { ascending: false });
+
+  const { data: quotes, error } = await (negotiationId === undefined
+    ? quotesQuery.limit(50)
+    : quotesQuery.eq("negociacao_id", negotiationId));
 
   if (error) {
     return {

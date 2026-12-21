@@ -17,6 +17,7 @@ import {
 } from "@/server/actions/quote-simulation";
 import {
   formatCommercialDate,
+  getQuotesOverview,
   getStageLabel,
 } from "@/server/repositories/operations";
 
@@ -55,7 +56,10 @@ async function NegotiationQuoteContent({ params }: NegotiationQuotePageProps) {
 
   if (!negotiationId) notFound();
 
-  const initialState = await loadQuoteSimulation(negotiationId);
+  const [initialState, quotes] = await Promise.all([
+    loadQuoteSimulation(negotiationId),
+    getQuotesOverview(negotiationId),
+  ]);
 
   return (
     <div className="mx-auto w-full max-w-7xl">
@@ -128,7 +132,7 @@ async function NegotiationQuoteContent({ params }: NegotiationQuotePageProps) {
         </div>
       )}
 
-      {initialState.status === "ready" && <QuotesSectionList quotes={[]} />}
+      <QuotesSectionList result={quotes} />
     </div>
   );
 }

@@ -1,24 +1,22 @@
-import { formatCommercialDate, formatCurrencyFromCents } from "@/server/repositories/operations";
+import { Notice } from "@/components/shared/feedback";
+import {
+  formatCommercialDate,
+  formatCurrencyFromCents,
+  type QueryResult,
+  type QuoteOverviewRow,
+} from "@/server/repositories/operations";
+import { CopyProposalLink } from "../../copy-proposal-link";
 
-export interface QuoteProposalItem {
-  id: string;
-  number: number;
-  clientName: string;
-  vehicleDescription: string;
-  fipeValueInCents: number | null;
-  date: string;
-  result: "ok" | "fora_da_tabela";
-  idempotencyKey: string | null;
-  validaAte: string | null;
-  revokedAt: string | null;
-}
-
-export function QuotesSectionList({ quotes }: { quotes: QuoteProposalItem[] }) {
+export function QuotesSectionList({ result }: { result: QueryResult<QuoteOverviewRow[]> }) {
   return (
     <section className="mt-4 space-y-3">
       <h2 className="text-lg font-semibold mb-2">Cotações vinculadas a esta negociação</h2>
-      {quotes.map((quote) => {
-        const hasProposal = quote.idempotencyKey !== null;
+      {result.status === "error" ? (
+        <Notice tone="error">{result.message}</Notice>
+      ) : result.data.length === 0 ? (
+        <p className="text-sm text-muted">Nenhuma cotação registrada para esta negociação.</p>
+      ) : result.data.map((quote) => {
+        const proposalPath = quote.idempotencyKey ? `/proposta/${quote.idempotencyKey}` : null;
         return (
           <div key={quote.id} className="rounded-2xl border border-border bg-surface p-4 shadow-sm">
             <div className="flex items-start justify-between gap-3">
@@ -35,24 +33,17 @@ export function QuotesSectionList({ quotes }: { quotes: QuoteProposalItem[] }) {
             </div>
             <div className="mt-4 flex items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted">
               <span>{formatCommercialDate(quote.date)}</span>
-              <span className="font-medium text-foreground">{quote.fipeValueInCents !== null ? formatCurrencyFromCents(quote.fipeValueInCents) : "Não informado"}</span>
+              <span className="font-medium text-foreground">{formatCurrencyFromCents(quote.fipeValueInCents)}</span>
             </div>
-            {hasProposal && quote.idempotencyKey && (
+            {proposalPath && (
               <div className="mt-2 flex flex-wrap gap-2">
                 <a
                   className="inline-flex min-h-9 items-center justify-center rounded-xl border border-border px-3 text-sm font-medium transition hover:bg-background"
-                  href={`/proposta/${quote.idempotencyKey}`}
+                  href={proposalPath}
                 >
                   Visualizar proposta
                 </a>
-                <button
-                  className="inline-flex min-h-9 items-center justify-center rounded-xl border border-border px-3 text-sm font-medium transition hover:bg-background"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(`/proposta/${quote.idempotencyKey}`);
-                  }}
-                >
-                  Copiar link
-                </button>
+                <CopyProposalLink path={proposalPath} />
               </div>
             )}
             {quote.validaAte && quote.revokedAt ? (
